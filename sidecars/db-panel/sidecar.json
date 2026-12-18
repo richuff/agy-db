@@ -1,0 +1,7 @@
+{
+  "command": "node",
+  "args": ["bootstrap.mjs"],
+  "restart_policy": "always",
+  "display_name": "Database Viewer",
+  "description": "注入多数据库查看器面板（SQLite / MySQL / PostgreSQL / MongoDB / Redis）到 Antigravity 侧边栏"
+}

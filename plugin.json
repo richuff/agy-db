@@ -1,0 +1,17 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-db",
+  "displayName": "Database Viewer",
+  "version": "1.0.0",
+  "description": "Local-first multi-database viewer and MCP toolset for Antigravity supporting SQLite, MySQL, PostgreSQL, MongoDB, and Redis with a Richuff UI light-glass workspace.",
+  "author": {
+    "name": "richuff",
+    "url": "https://github.com/richuff"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "列出我配置的数据库连接",
+    "查看数据库中的表结构和前 50 条数据",
+    "用只读查询统计数据分布并总结"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "db-viewer": {
+      "command": "node",
+      "args": [
+        "mcp-server.mjs"
+      ]
+    }
+  }
+}

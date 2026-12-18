@@ -1,0 +1,340 @@
+/**
+ * mysql.mjs — 基于 mysql2/promise 的 MySQL / MariaDB 驱动
+ */
+import mysql from "mysql2/promise";
+import { validateSqlQuery, validateSafeWhereClause } from "./safety.mjs";
+import { serializeRow, quoteIdent, inferColumnsFromRows, clampPage, clampPageSize } from "./utils.mjs";
+
+const poolCache = new Map();
+
+function poolKey(conn, database) {
+  return JSON.stringify({
+    id: conn.id || conn.name,
+    host: conn.host || "127.0.0.1",
+    port: Number(conn.port) || 3306,
+    user: conn.user || "",
+    password: conn.password || "",
+    database: database || conn.database || "",
+    uri: conn.uri || "",
+    ssl: !!conn.ssl,
+  });
+}
+
+function getPool(conn, database) {
+  const dbName = database !== undefined ? database : (conn.database || undefined);
+  const key = poolKey(conn, dbName);
+  let entry = poolCache.get(key);
+  if (entry) {
+    entry.lastUsed = Date.now();
+    return entry.pool;
+  }
+  const opts = conn.uri
+    ? { uri: conn.uri, ...(dbName ? { database: dbName } : {}) }
+    : {
+        host: conn.host || "127.0.0.1",
+        port: Number(conn.port) || 3306,
+        user: conn.user || "root",
+        password: conn.password || "",
+        database: dbName || undefined,
+        ssl: conn.ssl ? { rejectUnauthorized: false } : undefined,
+        allowPublicKeyRetrieval: !conn.ssl,
+      };
+  const pool = mysql.createPool({
+    ...opts,
+    waitForConnections: true,
+    connectionLimit: 4,
+    connectTimeout: 10000,
+    dateStrings: true,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
+  });
+  entry = { pool, connId: conn.id || conn.name, lastUsed: Date.now() };
+  poolCache.set(key, entry);
+  return pool;
+}
+
+export async function closeConnections(connId) {
+  for (const [key, entry] of [...poolCache.entries()]) {
+    if (!connId || entry.connId === connId) {
+      poolCache.delete(key);
+      try { await entry.pool.end(); } catch {}
+    }
+  }
+}
+
+export async function testConnection(conn) {
+  const started = Date.now();
+  const pool = getPool(conn, conn.database);
+  const [rows] = await pool.query("SELECT VERSION() AS version, DATABASE() AS currentDb");
+  const ver = rows?.[0]?.version || "MySQL";
+  const curDb = rows?.[0]?.currentDb || conn.database || "(未选定库)";
+  return {
+    ok: true,
+    version: `MySQL ${ver}`,
+    latencyMs: Date.now() - started,
+    summary: `当前库: ${curDb}`,
+  };
+}
+
+export async function listDatabases(conn) {
+  const pool = getPool(conn, "");
+  const [dbs] = await pool.query("SHOW DATABASES");
+  let statsMap = new Map();
+  try {
+    const [statRows] = await pool.query(
+      "SELECT table_schema AS name, COUNT(*) AS tablesCount, COALESCE(SUM(data_length + index_length), 0) AS sizeBytes FROM information_schema.TABLES GROUP BY table_schema"
+    );
+    statsMap = new Map(statRows.map((r) => [r.name, r]));
+  } catch {}
+  return dbs.map((row) => {
+    const name = row.Database || Object.values(row)[0];
+    const st = statsMap.get(name);
+    return {
+      name,
+      tablesCount: st ? Number(st.tablesCount) : undefined,
+      sizeBytes: st ? Number(st.sizeBytes) : undefined,
+    };
+  });
+}
+
+export async function listTables(conn, { database, search = "" } = {}) {
+  const dbName = database || conn.database;
+  if (!dbName) throw new Error("请先选择一个数据库");
+  const pool = getPool(conn, dbName);
+  const [rows] = await pool.query(
+    `SELECT TABLE_NAME AS name, TABLE_TYPE AS rawType, ENGINE AS engine, TABLE_ROWS AS tableRows,
+            (COALESCE(DATA_LENGTH,0) + COALESCE(INDEX_LENGTH,0)) AS sizeBytes, TABLE_COMMENT AS comment
+       FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA = ?
+      ORDER BY TABLE_TYPE, TABLE_NAME`,
+    [dbName]
+  );
+  const q = String(search || "").trim().toLowerCase();
+  return rows
+    .filter((r) => !q || String(r.name).toLowerCase().includes(q))
+    .map((r) => ({
+      name: r.name,
+      type: String(r.rawType).toUpperCase().includes("VIEW") ? "view" : "table",
+      engine: r.engine || "",
+      rows: r.tableRows != null ? Number(r.tableRows) : null,
+      sizeBytes: r.sizeBytes != null ? Number(r.sizeBytes) : null,
+      comment: r.comment || "",
+    }));
+}
+
+async function getMysqlMeta(pool, dbName, tableName) {
+  const qt = `${quoteIdent(dbName, "mysql")}.${quoteIdent(tableName, "mysql")}`;
+  const [colRows] = await pool.query(
+    `SELECT COLUMN_NAME AS name, COLUMN_TYPE AS type, IS_NULLABLE AS isNullable,
+            COLUMN_DEFAULT AS defaultValue, COLUMN_KEY AS columnKey, EXTRA AS extra,
+            COLUMN_COMMENT AS comment
+       FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+      ORDER BY ORDINAL_POSITION`,
+    [dbName, tableName]
+  );
+  if (!colRows || colRows.length === 0) {
+    throw new Error(`表或视图不存在: ${dbName}.${tableName}`);
+  }
+  const columns = colRows.map((c) => ({
+    name: c.name,
+    type: c.type || "",
+    nullable: String(c.isNullable).toUpperCase() === "YES",
+    defaultValue: c.defaultValue,
+    pk: String(c.columnKey).toUpperCase() === "PRI",
+    key: c.columnKey || "",
+    extra: c.extra || "",
+    comment: c.comment || "",
+  }));
+
+  let indexes = [];
+  try {
+    const [idxRows] = await pool.query(`SHOW INDEX FROM ${qt}`);
+    const byName = new Map();
+    for (const r of idxRows) {
+      const name = r.Key_name;
+      if (!byName.has(name)) {
+        byName.set(name, {
+          name,
+          unique: Number(r.Non_unique) === 0,
+          type: r.Index_type || "",
+          columns: [],
+        });
+      }
+      byName.get(name).columns.push(r.Column_name);
+    }
+    indexes = [...byName.values()];
+  } catch {}
+
+  let ddl = "";
+  try {
+    const [ddlRows] = await pool.query(`SHOW CREATE TABLE ${qt}`);
+    const first = ddlRows?.[0] || {};
+    ddl = first["Create Table"] || first["Create View"] || "";
+  } catch {}
+
+  let rowCount = null;
+  try {
+    const [cntRows] = await pool.query(`SELECT COUNT(*) AS cnt FROM ${qt}`);
+    rowCount = Number(cntRows?.[0]?.cnt ?? 0);
+  } catch {}
+
+  return {
+    table: tableName,
+    database: dbName,
+    kind: ddl.toUpperCase().includes("CREATE ALGORITHM") || ddl.toUpperCase().includes("CREATE VIEW") ? "view" : "table",
+    columns,
+    indexes,
+    ddl,
+    stats: {
+      rowCount,
+      columnCount: columns.length,
+      indexCount: indexes.length,
+    },
+  };
+}
+
+export async function describeTable(conn, { database, table }) {
+  const dbName = database || conn.database;
+  if (!dbName || !table) throw new Error("请指定数据库与表名");
+  const pool = getPool(conn, dbName);
+  return getMysqlMeta(pool, dbName, table);
+}
+
+export async function previewData(conn, { database, table, page = 1, pageSize = 50, sortBy = "", sortDir = "", search = "", where = "" }) {
+  const dbName = database || conn.database;
+  if (!dbName || !table) throw new Error("请指定数据库与表名");
+  const started = Date.now();
+  const safePage = clampPage(page);
+  const safePageSize = clampPageSize(pageSize);
+  const pool = getPool(conn, dbName);
+  const meta = await getMysqlMeta(pool, dbName, table);
+  const colNames = meta.columns.map((c) => c.name);
+  const qt = `${quoteIdent(dbName, "mysql")}.${quoteIdent(table, "mysql")}`;
+
+  const whereParts = [];
+  const params = [];
+  const q = String(search || "").trim();
+  if (q && colNames.length > 0) {
+    const likeCols = colNames.slice(0, 24);
+    whereParts.push(`(${likeCols.map((c) => `CAST(${quoteIdent(c, "mysql")} AS CHAR) LIKE ?`).join(" OR ")})`);
+    const pat = `%${q}%`;
+    for (let i = 0; i < likeCols.length; i++) params.push(pat);
+  }
+  const safeWhere = validateSafeWhereClause(where);
+  if (safeWhere) {
+    whereParts.push(`(${safeWhere})`);
+  }
+  const whereSql = whereParts.length > 0 ? ` WHERE ${whereParts.join(" AND ")}` : "";
+
+  let orderSql = "";
+  if (sortBy && colNames.includes(sortBy)) {
+    const dir = String(sortDir).toLowerCase() === "desc" ? "DESC" : "ASC";
+    orderSql = ` ORDER BY ${quoteIdent(sortBy, "mysql")} ${dir}`;
+  }
+
+  const [cntRows] = await pool.query(`SELECT COUNT(*) AS cnt FROM ${qt}${whereSql}`, params);
+  const total = Number(cntRows?.[0]?.cnt ?? 0);
+  const offset = (safePage - 1) * safePageSize;
+
+  const sql = `SELECT * FROM ${qt}${whereSql}${orderSql} LIMIT ? OFFSET ?`;
+  const [rawRows, fields] = await pool.query(sql, [...params, safePageSize, offset]);
+  const rows = Array.isArray(rawRows) ? rawRows.map(serializeRow) : [];
+  const fieldMeta = Array.isArray(fields) ? fields.map((f) => ({ name: f.name, type: "" })) : meta.columns;
+
+  return {
+    columns: inferColumnsFromRows(rows, meta.columns.length ? meta.columns : fieldMeta),
+    rows,
+    total,
+    page: safePage,
+    pageSize: safePageSize,
+    executionMs: Date.now() - started,
+    queryPreview: sql,
+  };
+}
+
+export async function executeQuery(conn, { database, query, allowWrite = false, limit = 500 }) {
+  const verdict = validateSqlQuery(query, {
+    readOnly: conn.readOnly !== false,
+    allowWrite,
+    dialect: "mysql",
+  });
+  if (!verdict.allowed) return { ok: false, ...verdict };
+
+  const started = Date.now();
+  const dbName = database || conn.database;
+  const pool = getPool(conn, dbName);
+  const client = await pool.getConnection();
+  try {
+    const maxRows = clampPageSize(limit, 500, 2000);
+    if (verdict.isReadOnly) {
+      let inReadOnlyTx = false;
+      try {
+        await client.query("START TRANSACTION READ ONLY");
+        inReadOnlyTx = true;
+      } catch {}
+      try {
+        const [rawResult, fields] = await client.query(String(query).trim());
+        if (Array.isArray(rawResult)) {
+          const truncated = rawResult.length > maxRows;
+          const rows = rawResult.slice(0, maxRows).map(serializeRow);
+          const fieldCols = Array.isArray(fields) ? fields.map((f) => ({ name: f.name, type: "" })) : [];
+          return {
+            ok: true,
+            isReadOnly: true,
+            columns: inferColumnsFromRows(rows, fieldCols),
+            rows,
+            rowCount: rawResult.length,
+            truncated,
+            executionMs: Date.now() - started,
+          };
+        }
+        return {
+          ok: true,
+          isReadOnly: true,
+          columns: [{ key: "result", title: "结果" }],
+          rows: [{ result: serializeRow(rawResult) }],
+          rowCount: 1,
+          executionMs: Date.now() - started,
+        };
+      } finally {
+        if (inReadOnlyTx) {
+          try { await client.query("ROLLBACK"); } catch {}
+        }
+      }
+    } else {
+      const [result, fields] = await client.query(String(query).trim());
+      if (Array.isArray(result)) {
+        const rows = result.slice(0, maxRows).map(serializeRow);
+        const fieldCols = Array.isArray(fields) ? fields.map((f) => ({ name: f.name, type: "" })) : [];
+        return {
+          ok: true,
+          isReadOnly: false,
+          columns: inferColumnsFromRows(rows, fieldCols),
+          rows,
+          rowCount: result.length,
+          truncated: result.length > maxRows,
+          executionMs: Date.now() - started,
+        };
+      }
+      return {
+        ok: true,
+        isReadOnly: false,
+        columns: [
+          { key: "affectedRows", title: "影响行数" },
+          { key: "insertId", title: "Insert ID" },
+          { key: "info", title: "详情" },
+        ],
+        rows: [{
+          affectedRows: Number(result?.affectedRows ?? 0),
+          insertId: Number(result?.insertId ?? 0),
+          info: result?.info || "",
+        }],
+        rowCount: Number(result?.affectedRows ?? 0),
+        executionMs: Date.now() - started,
+      };
+    }
+  } finally {
+    client.release();
+  }
+}

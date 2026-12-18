@@ -1,0 +1,4 @@
+node_modules/
+sidecars/db-panel/port.json
+.DS_Store
+*.log

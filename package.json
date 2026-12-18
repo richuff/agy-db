@@ -1,0 +1,24 @@
+{
+  "name": "agy-db",
+  "version": "1.0.0",
+  "description": "Multi-database viewer plugin for Antigravity (SQLite, MySQL, PostgreSQL, MongoDB, Redis) with Richuff UI and MCP tools",
+  "type": "module",
+  "author": "richuff",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build-panel.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/browser/panel-e2e.mjs"
+  },
+  "dependencies": {
+    "ioredis": "^6.2.0",
+    "mongodb": "^7.10.1",
+    "mysql2": "^3.27.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.8.0"
+  }
+}
