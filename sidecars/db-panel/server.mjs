@@ -19,6 +19,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getDriver, DRIVER_TYPES, closeAllConnections } from "./drivers/index.mjs";
 import { quoteIdent, splitPgTableName } from "./drivers/utils.mjs";
+import { applyRowMasking } from "./drivers/masking.mjs";
+import { listAgySshServers, resolveTunneledConnection } from "./drivers/tunnel.mjs";
+import { computeSchemaDiff } from "./drivers/schemaDiff.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -139,6 +142,7 @@ function maskUri(uri) {
 function sanitizeConnForClient(conn) {
   const decUri = conn.uri ? decrypt(conn.uri) : "";
   const hasPassword = Boolean(conn.password) || /:\/\/[^:@/\s]+:[^@/\s]+@/.test(decUri);
+  const st = conn.sshTunnel || {};
   return {
     id: conn.id,
     name: conn.name,
@@ -155,16 +159,40 @@ function sanitizeConnForClient(conn) {
     hasPassword,
     ssl: !!conn.ssl,
     readOnly: conn.readOnly !== false,
+    maskSensitive: conn.maskSensitive !== false,
+    sshTunnel: {
+      enabled: Boolean(st.enabled),
+      agySshServer: st.agySshServer || "",
+      host: st.host || "",
+      port: Number(st.port) || 22,
+      username: st.username || "",
+      privateKeyPath: st.privateKeyPath || "",
+      hasPassword: Boolean(st.password),
+      hasPassphrase: Boolean(st.passphrase),
+    },
     createdAt: conn.createdAt || 0,
     updatedAt: conn.updatedAt || 0,
   };
 }
 
 function decryptConnForDriver(conn) {
+  const st = conn.sshTunnel || {};
   return {
     ...conn,
     password: conn.password ? decrypt(conn.password) : "",
     uri: conn.uri ? decrypt(conn.uri) : "",
+    sshTunnel: st.enabled
+      ? {
+          enabled: true,
+          agySshServer: st.agySshServer || "",
+          host: st.host || "",
+          port: Number(st.port) || 22,
+          username: st.username || "",
+          privateKeyPath: st.privateKeyPath || "",
+          password: st.password ? decrypt(st.password) : "",
+          passphrase: st.passphrase ? decrypt(st.passphrase) : "",
+        }
+      : { enabled: false },
   };
 }
 
@@ -227,6 +255,30 @@ function buildStoredConnection(body, existing = null) {
         ? Number(rawPort)
         : DEFAULT_PORTS[type]);
 
+  const rawTunnel = body.sshTunnel && typeof body.sshTunnel === "object" ? body.sshTunnel : null;
+  const prevTunnel = existing?.sshTunnel || {};
+  let sshTunnel = prevTunnel.enabled ? prevTunnel : { enabled: false };
+  if (rawTunnel && type !== "sqlite") {
+    let encSshPwd = prevTunnel.password || "";
+    if (rawTunnel.clearPassword) encSshPwd = "";
+    else if (typeof rawTunnel.password === "string" && rawTunnel.password.length > 0) encSshPwd = encrypt(rawTunnel.password);
+
+    let encSshPass = prevTunnel.passphrase || "";
+    if (rawTunnel.clearPassphrase) encSshPass = "";
+    else if (typeof rawTunnel.passphrase === "string" && rawTunnel.passphrase.length > 0) encSshPass = encrypt(rawTunnel.passphrase);
+
+    sshTunnel = {
+      enabled: Boolean(rawTunnel.enabled),
+      agySshServer: String(rawTunnel.agySshServer ?? prevTunnel.agySshServer ?? "").trim(),
+      host: String(rawTunnel.host ?? prevTunnel.host ?? "").trim(),
+      port: Number(rawTunnel.port) > 0 && Number(rawTunnel.port) <= 65535 ? Number(rawTunnel.port) : (Number(prevTunnel.port) || 22),
+      username: String(rawTunnel.username ?? prevTunnel.username ?? "").trim(),
+      privateKeyPath: String(rawTunnel.privateKeyPath ?? prevTunnel.privateKeyPath ?? "").trim(),
+      password: encSshPwd,
+      passphrase: encSshPass,
+    };
+  }
+
   return {
     id,
     name,
@@ -244,6 +296,8 @@ function buildStoredConnection(body, existing = null) {
     uri: encUri,
     ssl: body.ssl !== undefined ? Boolean(body.ssl) : Boolean(existing?.ssl),
     readOnly: body.readOnly !== undefined ? Boolean(body.readOnly) : (existing ? existing.readOnly !== false : true),
+    maskSensitive: body.maskSensitive !== undefined ? Boolean(body.maskSensitive) : (existing ? existing.maskSensitive !== false : true),
+    sshTunnel,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
@@ -349,13 +403,21 @@ function isAllowedOrigin(origin) {
   return /^(?:file:\/\/|vscode-file:\/\/|vscode-webview:\/\/|agy-file:\/\/|app:\/\/|https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$)/i.test(origin);
 }
 
-function resolveConnFromRequest(body) {
-  const ref = body.connection || body.id || body.name;
+async function resolveConnFromRequest(body, refOverride = null) {
+  const ref = refOverride ?? (body.connection || body.id || body.name);
   const raw = findConnection(ref);
   if (!raw) {
     throw Object.assign(new Error(`未找到数据库连接: ${ref || "(空)"}`), { statusCode: 404 });
   }
-  return decryptConnForDriver(raw);
+  const decrypted = decryptConnForDriver(raw);
+  const { conn } = await resolveTunneledConnection(decrypted);
+  return conn;
+}
+
+function shouldMaskResult(conn, body = {}) {
+  if (body.maskSensitive !== undefined) return Boolean(body.maskSensitive);
+  if (body.unmask === true) return false;
+  return conn.maskSensitive !== false;
 }
 
 async function handleHttpRequest(req, res) {
@@ -456,15 +518,20 @@ async function handleHttpRequest(req, res) {
       return json(res, { ok: true, connections: nextList.map(sanitizeConnForClient) });
     }
 
+    if (p === "/api/ssh-servers" && method === "GET") {
+      return json(res, { ok: true, servers: listAgySshServers() });
+    }
+
     if (p === "/api/connections/test" && method === "POST") {
       const b = await readBody(req);
       let conn;
       if (b.connection || (b.id && !b.type)) {
-        conn = resolveConnFromRequest(b);
+        conn = await resolveConnFromRequest(b);
       } else {
         const existing = b.id ? findConnection(b.id) : null;
         const built = buildStoredConnection({ ...b, name: b.name || "__test__" }, existing);
-        conn = decryptConnForDriver(built);
+        const decrypted = decryptConnForDriver(built);
+        ({ conn } = await resolveTunneledConnection(decrypted));
       }
       const { driver } = getDriver(conn.type);
       const resTest = await driver.testConnection(conn);
@@ -480,7 +547,7 @@ async function handleHttpRequest(req, res) {
     /* ---- 数据库浏览与查询 ---- */
     if (p === "/api/db/databases" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       const { driver } = getDriver(conn.type);
       const databases = await driver.listDatabases(conn);
       return json(res, { ok: true, databases });
@@ -488,7 +555,7 @@ async function handleHttpRequest(req, res) {
 
     if (p === "/api/db/tables" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       const { driver } = getDriver(conn.type);
       const tables = await driver.listTables(conn, {
         database: b.database,
@@ -499,7 +566,7 @@ async function handleHttpRequest(req, res) {
 
     if (p === "/api/db/describe" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       const { driver } = getDriver(conn.type);
       const meta = await driver.describeTable(conn, {
         database: b.database,
@@ -510,7 +577,7 @@ async function handleHttpRequest(req, res) {
 
     if (p === "/api/db/preview" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       const { driver } = getDriver(conn.type);
       const result = await driver.previewData(conn, {
         database: b.database,
@@ -522,12 +589,14 @@ async function handleHttpRequest(req, res) {
         search: b.search || "",
         where: b.where || "",
       });
-      return json(res, { ok: true, ...result });
+      const maskOn = shouldMaskResult(conn, b);
+      const { rows, maskedColumns } = applyRowMasking(result.rows, { enabled: maskOn });
+      return json(res, { ok: true, ...result, rows, maskedColumns, maskSensitive: maskOn });
     }
 
     if (p === "/api/db/query" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       const { driver } = getDriver(conn.type);
       const result = await driver.executeQuery(conn, {
         database: b.database,
@@ -536,6 +605,8 @@ async function handleHttpRequest(req, res) {
         limit: b.limit,
       });
       if (result.ok) {
+        const maskOn = shouldMaskResult(conn, b);
+        const { rows, maskedColumns } = applyRowMasking(result.rows || [], { enabled: maskOn });
         pushHistory({
           connection: conn.name,
           type: conn.type,
@@ -556,7 +627,7 @@ async function handleHttpRequest(req, res) {
           rowCount: result.rowCount ?? 0,
           ok: true,
         });
-        return json(res, result);
+        return json(res, { ...result, rows, maskedColumns, maskSensitive: maskOn });
       }
       if (!result.needsConfirmation) {
         pushHistory({
@@ -593,7 +664,7 @@ async function handleHttpRequest(req, res) {
     /* ---- 受控删库 / 删表 / 清空表 ---- */
     if (p === "/api/db/drop-database" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       if (conn.readOnly !== false) {
         return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止删库；如需执行请在连接配置中关闭「只读保护」" }, 403);
       }
@@ -609,7 +680,7 @@ async function handleHttpRequest(req, res) {
 
     if (p === "/api/db/drop-table" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       if (conn.readOnly !== false) {
         return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止删表/删对象；如需执行请在连接配置中关闭「只读保护」" }, 403);
       }
@@ -625,7 +696,7 @@ async function handleHttpRequest(req, res) {
 
     if (p === "/api/db/truncate-table" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       if (conn.readOnly !== false) {
         return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止清空数据；如需执行请在连接配置中关闭「只读保护」" }, 403);
       }
@@ -639,10 +710,228 @@ async function handleHttpRequest(req, res) {
       return json(res, result);
     }
 
+    /* ---- 行级增删改（SQL / MongoDB）与 Redis 细粒度编辑 ---- */
+    if (p === "/api/db/row/insert" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止新增行；请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const { driver } = getDriver(conn.type);
+      if (typeof driver.insertRow !== "function") return json(res, { ok: false, error: "当前驱动不支持新增行" }, 400);
+      const result = await driver.insertRow(conn, { database: b.database, table: b.table, row: b.row });
+      audit({ action: "db-row-insert", connection: conn.name, type: conn.type, table: b.table, ok: true });
+      return json(res, result);
+    }
+
+    if (p === "/api/db/row/update" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止修改行；请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const { driver } = getDriver(conn.type);
+      if (typeof driver.updateRow !== "function") return json(res, { ok: false, error: "当前驱动不支持更新行" }, 400);
+      const result = await driver.updateRow(conn, {
+        database: b.database,
+        table: b.table,
+        keyValues: b.keyValues,
+        changes: b.changes,
+      });
+      audit({ action: "db-row-update", connection: conn.name, type: conn.type, table: b.table, ok: true });
+      return json(res, result);
+    }
+
+    if (p === "/api/db/row/delete" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止删除行；请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const { driver } = getDriver(conn.type);
+      if (typeof driver.deleteRows !== "function") return json(res, { ok: false, error: "当前驱动不支持删除行" }, 400);
+      const result = await driver.deleteRows(conn, {
+        database: b.database,
+        table: b.table,
+        rowsKeys: b.rowsKeys,
+      });
+      audit({ action: "db-row-delete", connection: conn.name, type: conn.type, table: b.table, count: result.deletedRows, ok: true });
+      return json(res, result);
+    }
+
+    if (p === "/api/db/redis/set" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      if (conn.type !== "redis") return json(res, { ok: false, error: "仅 Redis 连接支持此接口" }, 400);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前 Redis 连接处于只读保护模式，请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const { driver } = getDriver("redis");
+      const result = await driver.setKey(conn, b);
+      audit({ action: "redis-set-key", connection: conn.name, key: b.key, type: b.type, ok: true });
+      return json(res, result);
+    }
+
+    if (p === "/api/db/redis/ttl" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      if (conn.type !== "redis") return json(res, { ok: false, error: "仅 Redis 连接支持此接口" }, 400);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前 Redis 连接处于只读保护模式，请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const { driver } = getDriver("redis");
+      const result = await driver.setKeyTtl(conn, b);
+      audit({ action: "redis-set-ttl", connection: conn.name, key: b.key, ttl: b.ttl, ok: true });
+      return json(res, result);
+    }
+
+    if (p === "/api/db/redis/remove-field" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      if (conn.type !== "redis") return json(res, { ok: false, error: "仅 Redis 连接支持此接口" }, 400);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前 Redis 连接处于只读保护模式，请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const { driver } = getDriver("redis");
+      const result = await driver.removeKeyField(conn, b);
+      audit({ action: "redis-remove-field", connection: conn.name, key: b.key, ok: true });
+      return json(res, result);
+    }
+
+    /* ---- 执行计划 EXPLAIN、全表导出、整库 DDL 导出与 Schema Diff ---- */
+    if (p === "/api/db/explain" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      const { driver } = getDriver(conn.type);
+      const result = await driver.explainQuery(conn, { database: b.database, query: b.query });
+      return json(res, result, result.ok ? 200 : 400);
+    }
+
+    if (p === "/api/db/export" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      const { driver } = getDriver(conn.type);
+      const maxRows = Math.max(1, Math.min(50000, Number(b.maxRows) || 20000));
+      const pageSize = 500;
+      const maskOn = shouldMaskResult(conn, b);
+      let page = 1;
+      let columns = [];
+      const allRows = [];
+      while (allRows.length < maxRows) {
+        const resPage = await driver.previewData(conn, {
+          database: b.database,
+          table: b.table,
+          page,
+          pageSize,
+          sortBy: b.sortBy || "",
+          sortDir: b.sortDir || "",
+          search: b.search || "",
+          where: b.where || "",
+        });
+        if (page === 1) columns = resPage.columns || [];
+        const batch = resPage.rows || [];
+        if (batch.length === 0) break;
+        const { rows: maskedBatch } = applyRowMasking(batch, { enabled: maskOn });
+        for (const r of maskedBatch) {
+          allRows.push(r);
+          if (allRows.length >= maxRows) break;
+        }
+        if (batch.length < pageSize || allRows.length >= (resPage.total ?? 0)) break;
+        page++;
+      }
+      const fmt = String(b.format || "csv").toLowerCase();
+      let content = "";
+      if (fmt === "json") {
+        content = JSON.stringify(allRows, null, 2);
+      } else {
+        const escCsv = (val) => {
+          if (val === null || val === undefined) return "";
+          const str = typeof val === "object" ? JSON.stringify(val) : String(val);
+          return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+        };
+        const header = columns.map((c) => escCsv(c.title || c.key)).join(",");
+        const bodyLines = allRows.map((r) => columns.map((c) => escCsv(r[c.key])).join(",")).join("\n");
+        content = "\uFEFF" + header + "\n" + bodyLines;
+      }
+      audit({ action: "db-export-full", connection: conn.name, table: b.table, format: fmt, rows: allRows.length, masked: maskOn });
+      return json(res, {
+        ok: true,
+        format: fmt,
+        rowCount: allRows.length,
+        truncated: allRows.length >= maxRows,
+        filename: `${String(b.table || "export").replace(/[^\w.-]+/g, "_")}_full.${fmt}`,
+        content,
+      });
+    }
+
+    if (p === "/api/db/dump-ddl" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      const { driver } = getDriver(conn.type);
+      const tables = await driver.listTables(conn, { database: b.database, search: b.search || "" });
+      const blocks = [
+        `-- agy-db DDL Dump`,
+        `-- Connection: ${conn.name} (${conn.type})`,
+        `-- Database: ${b.database || conn.database || "main"}`,
+        `-- Generated: ${new Date().toISOString()}`,
+        "",
+      ];
+      let exportedCount = 0;
+      for (const t of tables.slice(0, 200)) {
+        try {
+          const meta = await driver.describeTable(conn, { database: b.database, table: t.name });
+          if (meta.ddl) {
+            blocks.push(`-- Object: ${t.name} (${meta.kind || t.type})`);
+            blocks.push(meta.ddl.trim().endsWith(";") ? meta.ddl.trim() : `${meta.ddl.trim()};`);
+            blocks.push("");
+            exportedCount++;
+          }
+        } catch (err) {
+          blocks.push(`-- [Skipped ${t.name}]: ${err.message}`);
+        }
+      }
+      return json(res, {
+        ok: true,
+        database: b.database || conn.database || "main",
+        tableCount: exportedCount,
+        ddl: blocks.join("\n"),
+      });
+    }
+
+    if (p === "/api/db/schema-diff" && method === "POST") {
+      const b = await readBody(req);
+      const srcConn = await resolveConnFromRequest(b, b.sourceConnection);
+      const tgtConn = await resolveConnFromRequest(b, b.targetConnection);
+      const { driver: srcDrv } = getDriver(srcConn.type);
+      const { driver: tgtDrv } = getDriver(tgtConn.type);
+      const srcList = await srcDrv.listTables(srcConn, { database: b.sourceDatabase });
+      const tgtList = await tgtDrv.listTables(tgtConn, { database: b.targetDatabase });
+      const collectMeta = async (drv, conn, dbName, list) => {
+        const out = [];
+        for (const t of list.slice(0, 150)) {
+          try {
+            out.push(await drv.describeTable(conn, { database: dbName, table: t.name }));
+          } catch {}
+        }
+        return out;
+      };
+      const [srcMeta, tgtMeta] = await Promise.all([
+        collectMeta(srcDrv, srcConn, b.sourceDatabase, srcList),
+        collectMeta(tgtDrv, tgtConn, b.targetDatabase, tgtList),
+      ]);
+      const diff = computeSchemaDiff(srcMeta, tgtMeta);
+      return json(res, {
+        ok: true,
+        source: { connection: srcConn.name, database: b.sourceDatabase || srcConn.database || "main" },
+        target: { connection: tgtConn.name, database: b.targetDatabase || tgtConn.database || "main" },
+        ...diff,
+      });
+    }
+
     /* ---- Token 优化专用聚合端点 ---- */
     if (p === "/api/db/schema-overview" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       const { driver } = getDriver(conn.type);
       const limit = Math.max(1, Math.min(80, Number(b.limit) || 30));
       const tables = await driver.listTables(conn, {
@@ -683,7 +972,7 @@ async function handleHttpRequest(req, res) {
 
     if (p === "/api/db/batch-query" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       const queries = Array.isArray(b.queries) ? b.queries : [];
       if (queries.length === 0) {
         return json(res, { ok: false, error: "queries 必须是非空数组" }, 400);
@@ -708,11 +997,13 @@ async function handleHttpRequest(req, res) {
             results.push({ query: sqlText, ok: false, error: r.error || r.warning || "查询被拦截" });
             if (stopOnError) break;
           } else {
+            const maskOn = shouldMaskResult(conn, b);
+            const { rows: maskedRows } = applyRowMasking(r.rows || [], { enabled: maskOn });
             results.push({
               query: sqlText,
               ok: true,
               columns: r.columns || [],
-              rows: r.rows || [],
+              rows: maskedRows,
               rowCount: r.rowCount ?? 0,
               truncated: Boolean(r.truncated),
               executionMs: r.executionMs ?? 0,
@@ -729,7 +1020,7 @@ async function handleHttpRequest(req, res) {
 
     if (p === "/api/db/quick-stats" && method === "POST") {
       const b = await readBody(req);
-      const conn = resolveConnFromRequest(b);
+      const conn = await resolveConnFromRequest(b);
       const table = String(b.table || "").trim();
       if (!table) return json(res, { ok: false, error: "请指定表/集合/Key 名称" }, 400);
       const { driver } = getDriver(conn.type);

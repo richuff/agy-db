@@ -10,7 +10,7 @@ import {
   createSwitch,
   toast,
 } from "richuff-ui/vanilla";
-import { apiRequest, type DbConnection, type DbDriverType } from "../api";
+import { apiRequest, type DbConnection, type DbDriverType, type SshServerSummary } from "../api";
 import { DRIVER_META, formatBytes } from "../utils";
 
 export function openConnectionModal(opts: {
@@ -23,6 +23,20 @@ export function openConnectionModal(opts: {
   let useUriMode = Boolean(editing?.hasUri && !editing?.host);
   let sslEnabled = Boolean(editing?.ssl);
   let readOnlyEnabled = editing ? editing.readOnly !== false : true;
+  let maskSensitiveEnabled = editing ? editing.maskSensitive !== false : true;
+
+  // SSH 隧道配置
+  const origTunnel = editing?.sshTunnel;
+  let sshEnabled = Boolean(origTunnel?.enabled);
+  let sshAgyServer = origTunnel?.agySshServer || "";
+  let sshHost = origTunnel?.host || "";
+  let sshPort = String(origTunnel?.port || 22);
+  let sshUser = origTunnel?.username || "";
+  let sshPassword = "";
+  let sshKeyPath = origTunnel?.privateKeyPath || "";
+  let sshPassphrase = "";
+  let agySshServers: SshServerSummary[] = [];
+  let sshServersLoaded = false;
 
   const formWrap = document.createElement("div");
   formWrap.className = "adb-portal-scope";
@@ -262,6 +276,86 @@ export function openConnectionModal(opts: {
         onChange: (v) => { sslEnabled = v; },
       }).el);
       fieldsHost.appendChild(sslRow);
+
+      // SSH 隧道开关与配置
+      const sshRow = document.createElement("div");
+      sshRow.className = "adb-field adb-field--full";
+      sshRow.appendChild(createSwitch({
+        checked: sshEnabled,
+        label: "通过 SSH 隧道转发（复用 agy-ssh 服务器或自定义 SSH 跳板机）",
+        onChange: (v) => {
+          sshEnabled = v;
+          renderFormFields();
+        },
+      }).el);
+      fieldsHost.appendChild(sshRow);
+
+      if (sshEnabled) {
+        const tBox = document.createElement("div");
+        tBox.className = "adb-tunnel-box";
+
+        const srvField = document.createElement("div");
+        srvField.className = "adb-field adb-field--full";
+        const srvLbl = document.createElement("label");
+        srvLbl.textContent = "SSH 跳板来源";
+        const srvOpts = [
+          { value: "", label: "自定义 SSH 跳板机（手动填写主机与凭据）" },
+          ...agySshServers.map((s) => ({
+            value: s.name,
+            label: `[agy-ssh] ${s.name} (${s.user ? `${s.user}@` : ""}${s.hostname}:${s.port})`,
+          })),
+        ];
+        const srvSel = createSelect({
+          fullWidth: true,
+          searchable: agySshServers.length > 5,
+          value: sshAgyServer,
+          options: srvOpts,
+          onChange: (val) => {
+            sshAgyServer = val;
+            renderFormFields();
+          },
+        });
+        srvField.append(srvLbl, srvSel.el);
+        tBox.appendChild(srvField);
+
+        if (sshAgyServer) {
+          const tip = document.createElement("div");
+          tip.className = "adb-field adb-field--full";
+          tip.style.fontSize = "12px";
+          tip.style.color = "var(--rui-text-muted)";
+          tip.textContent = `连接时将自动复用 ~/.agy-ssh 中「${sshAgyServer}」的服务器配置与加密凭据，建立本地随机端口安全转发。`;
+          tBox.appendChild(tip);
+        } else {
+          const addSshField = (label: string, val: string, placeholder: string, onInput: (v: string) => void, inputType = "text", full = false) => {
+            const f = document.createElement("div");
+            f.className = full ? "adb-field adb-field--full" : "adb-field";
+            const l = document.createElement("label");
+            l.textContent = label;
+            const inp = createInput({ value: val, placeholder, type: inputType, onInput });
+            f.append(l, inp.el);
+            tBox.appendChild(f);
+          };
+          addSshField("SSH 跳板主机", sshHost, "如 10.0.0.10 或 bastion.example.com", (v) => { sshHost = v; });
+          addSshField("SSH 端口", sshPort, "22", (v) => { sshPort = v; });
+          addSshField("SSH 用户名", sshUser, "root / ubuntu", (v) => { sshUser = v; });
+          addSshField(
+            origTunnel?.hasPassword ? "SSH 密码（留空保持已保存）" : "SSH 密码（与私钥二选一）",
+            sshPassword,
+            origTunnel?.hasPassword ? "••••••••（已加密保存）" : "可选",
+            (v) => { sshPassword = v; },
+            "password",
+          );
+          addSshField("私钥路径（可选）", sshKeyPath, "~/.ssh/id_ed25519", (v) => { sshKeyPath = v; });
+          addSshField(
+            origTunnel?.hasPassphrase ? "私钥口令（留空保持已保存）" : "私钥口令（可选）",
+            sshPassphrase,
+            "无口令可留空",
+            (v) => { sshPassphrase = v; },
+            "password",
+          );
+        }
+        fieldsHost.appendChild(tBox);
+      }
     }
 
     // 只读保护开关
@@ -273,10 +367,30 @@ export function openConnectionModal(opts: {
       onChange: (v) => { readOnlyEnabled = v; },
     }).el);
     fieldsHost.appendChild(roRow);
+
+    // 敏感列自动脱敏开关
+    const maskRow = document.createElement("div");
+    maskRow.className = "adb-field adb-field--full";
+    maskRow.appendChild(createSwitch({
+      checked: maskSensitiveEnabled,
+      label: "敏感列自动脱敏（自动遮蔽 password / secret / token / phone / id_card 等列，保护隐私与 AI 上下文）",
+      onChange: (v) => { maskSensitiveEnabled = v; },
+    }).el);
+    fieldsHost.appendChild(maskRow);
   };
 
   renderFormFields();
   formWrap.append(statusHost, fieldsHost, scanHost);
+
+  if (!sshServersLoaded) {
+    sshServersLoaded = true;
+    void apiRequest<{ ok: boolean; servers: SshServerSummary[] }>("GET", "/api/ssh-servers")
+      .then((res) => {
+        agySshServers = res.servers || [];
+        if (sshEnabled) renderFormFields();
+      })
+      .catch(() => {});
+  }
 
   const collectPayload = () => ({
     ...(editing ? { id: editing.id } : {}),
@@ -294,6 +408,19 @@ export function openConnectionModal(opts: {
     ...(!useUriMode && editing?.hasUri ? { clearUri: true } : {}),
     ssl: sslEnabled,
     readOnly: readOnlyEnabled,
+    maskSensitive: maskSensitiveEnabled,
+    sshTunnel: driverType === "sqlite" || !sshEnabled
+      ? { enabled: false }
+      : {
+          enabled: true,
+          agySshServer: sshAgyServer.trim(),
+          host: sshHost.trim(),
+          port: Number(sshPort) || 22,
+          username: sshUser.trim(),
+          privateKeyPath: sshKeyPath.trim(),
+          ...(sshPassword ? { password: sshPassword } : {}),
+          ...(sshPassphrase ? { passphrase: sshPassphrase } : {}),
+        },
   });
 
   const footer = document.createElement("div");

@@ -4,6 +4,27 @@
 
 export type DbDriverType = "sqlite" | "mysql" | "postgres" | "mongodb" | "redis";
 
+export interface SshTunnelConfig {
+  enabled: boolean;
+  agySshServer?: string;
+  host?: string;
+  port?: number;
+  username?: string;
+  privateKeyPath?: string;
+  hasPassword?: boolean;
+  hasPassphrase?: boolean;
+}
+
+export interface SshServerSummary {
+  name: string;
+  hostname: string;
+  port: number;
+  user: string;
+  group: string;
+  hasCredential: boolean;
+  hasIdentityFile: boolean;
+}
+
 export interface DbConnection {
   id: string;
   name: string;
@@ -20,6 +41,8 @@ export interface DbConnection {
   hasPassword?: boolean;
   ssl?: boolean;
   readOnly: boolean;
+  maskSensitive?: boolean;
+  sshTunnel?: SshTunnelConfig;
 }
 
 export interface DbDatabaseItem {
@@ -78,6 +101,8 @@ export interface DbPreviewResult {
   pageSize: number;
   executionMs: number;
   queryPreview?: string;
+  maskedColumns?: string[];
+  maskSensitive?: boolean;
 }
 
 export interface DbQueryResult {
@@ -93,6 +118,82 @@ export interface DbQueryResult {
   rowCount?: number;
   truncated?: boolean;
   executionMs?: number;
+  maskedColumns?: string[];
+  maskSensitive?: boolean;
+}
+
+export interface DbExplainResult {
+  ok: boolean;
+  dialect?: string;
+  executionMs?: number;
+  warnings?: string[];
+  columns?: Array<{ key: string; title: string; type?: string }>;
+  rows?: Array<Record<string, unknown>>;
+  rawPlan?: unknown;
+  error?: string;
+}
+
+export interface DbExportResult {
+  ok: boolean;
+  format: string;
+  rowCount: number;
+  truncated: boolean;
+  filename: string;
+  content: string;
+}
+
+export interface DbDumpDdlResult {
+  ok: boolean;
+  database: string;
+  tableCount: number;
+  ddl: string;
+}
+
+export interface DbSchemaDiffResult {
+  ok: boolean;
+  source: { connection: string; database: string };
+  target: { connection: string; database: string };
+  summary: {
+    sourceTables: number;
+    targetTables: number;
+    onlyInSource: number;
+    onlyInTarget: number;
+    modified: number;
+    identical: number;
+  };
+  onlyInSource: Array<{ table: string; kind: string; columns: number }>;
+  onlyInTarget: Array<{ table: string; kind: string; columns: number }>;
+  modified: Array<{
+    table: string;
+    addedColumns: Array<{ name: string; type: string }>;
+    removedColumns: Array<{ name: string; type: string }>;
+    changedColumns: Array<{
+      name: string;
+      fromType: string;
+      toType: string;
+      fromNullable: boolean;
+      toNullable: boolean;
+      fromPk: boolean;
+      toPk: boolean;
+    }>;
+    addedIndexes: string[];
+    removedIndexes: string[];
+  }>;
+}
+
+export interface DbSchemaOverviewResult {
+  ok: boolean;
+  totalTables: number;
+  shown: number;
+  truncated: boolean;
+  tables: Array<{
+    name: string;
+    type: string;
+    rows?: number | null;
+    columns?: string[];
+    ttl?: number;
+    error?: string;
+  }>;
 }
 
 export interface DbHistoryItem {

@@ -426,3 +426,78 @@ export async function dropDatabase(conn, { database = "0" }) {
   await client.flushdb();
   return { ok: true, database: String(dbIdx) };
 }
+
+export async function setKey(conn, { database = "0", key, type = "string", value, field, score, ttl }) {
+  const targetKey = String(key || "").trim();
+  if (!targetKey) throw new Error("Key 名称不能为空");
+  const client = await getClient(conn, Number(database) || 0);
+  const t = String(type || "string").toLowerCase();
+  if (t === "string") {
+    await client.set(targetKey, typeof value === "object" && value !== null ? JSON.stringify(value) : String(value ?? ""));
+  } else if (t === "hash") {
+    if (field !== undefined && String(field).length > 0) {
+      await client.hset(targetKey, String(field), String(value ?? ""));
+    } else if (value && typeof value === "object") {
+      const flat = {};
+      for (const [k, v] of Object.entries(value)) flat[k] = typeof v === "object" ? JSON.stringify(v) : String(v ?? "");
+      await client.hset(targetKey, flat);
+    } else {
+      throw new Error("Hash 类型需提供 field/value 或 JSON 对象");
+    }
+  } else if (t === "list") {
+    await client.rpush(targetKey, String(value ?? ""));
+  } else if (t === "set") {
+    await client.sadd(targetKey, String(value ?? ""));
+  } else if (t === "zset") {
+    const s = Number(score);
+    if (!Number.isFinite(s)) throw new Error("ZSet score 必须是数字");
+    await client.zadd(targetKey, s, String(value ?? ""));
+  } else {
+    throw new Error(`不支持编辑的 Redis 类型: ${type}`);
+  }
+  if (ttl !== undefined && ttl !== "" && ttl !== null) {
+    const n = Number(ttl);
+    if (Number.isFinite(n)) {
+      if (n > 0) await client.expire(targetKey, Math.floor(n));
+      else await client.persist(targetKey);
+    }
+  }
+  return { ok: true, key: targetKey, type: t };
+}
+
+export async function setKeyTtl(conn, { database = "0", key, ttl }) {
+  const targetKey = String(key || "").trim();
+  if (!targetKey) throw new Error("Key 名称不能为空");
+  const client = await getClient(conn, Number(database) || 0);
+  const n = Number(ttl);
+  if (!Number.isFinite(n)) throw new Error("TTL 必须是整数（-1 表示永不过期）");
+  if (n > 0) {
+    await client.expire(targetKey, Math.floor(n));
+  } else {
+    await client.persist(targetKey);
+  }
+  return { ok: true, key: targetKey, ttl: n > 0 ? Math.floor(n) : -1 };
+}
+
+export async function removeKeyField(conn, { database = "0", key, type, field, member }) {
+  const targetKey = String(key || "").trim();
+  if (!targetKey) throw new Error("Key 名称不能为空");
+  const client = await getClient(conn, Number(database) || 0);
+  const t = String(type || "").toLowerCase();
+  if (t === "hash") {
+    await client.hdel(targetKey, String(field ?? ""));
+  } else if (t === "set") {
+    await client.srem(targetKey, String(member ?? field ?? ""));
+  } else if (t === "zset") {
+    await client.zrem(targetKey, String(member ?? field ?? ""));
+  } else if (t === "list") {
+    await client.lrem(targetKey, 1, String(member ?? field ?? ""));
+  } else {
+    throw new Error(`类型 ${type} 不支持子项删除`);
+  }
+  return { ok: true, key: targetKey };
+}
+
+export async function explainQuery() {
+  return { ok: false, error: "Redis 命令无需 SQL 执行计划；可使用 MEMORY USAGE / INFO / SLOWLOG 查看开销" };
+}

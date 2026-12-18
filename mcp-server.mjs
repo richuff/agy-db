@@ -17,7 +17,7 @@ const __dirname = path.dirname(__filename);
 let cachedApiConfig = null;
 let cachedPortMtime = -1;
 function getApiConfig() {
-  const portFile = path.join(__dirname, "sidecars", "db-panel", "port.json");
+  const portFile = process.env.AGY_DB_PORT_FILE || path.join(__dirname, "sidecars", "db-panel", "port.json");
   try {
     if (fs.existsSync(portFile)) {
       const mtime = fs.statSync(portFile).mtimeMs;
@@ -201,6 +201,7 @@ function getToolDefinitions() {
           sortDir: { type: "string", enum: ["asc", "desc"] },
           compact: { type: "boolean", description: "Columnar compact output without repeated keys (default true)" },
           maxCellChars: { type: "number", description: "Truncate long cell values beyond N chars (default 200)" },
+          maskSensitive: { type: "boolean", description: "Mask sensitive columns like password/token/phone/id_card (default true)" },
         },
         required: ["connection", "table"],
       },
@@ -218,6 +219,7 @@ function getToolDefinitions() {
           allowWrite: { type: "boolean", description: "Explicitly allow controlled write when connection is not readOnly (default false)" },
           compact: { type: "boolean", description: "Columnar compact output without repeated keys (default true)" },
           maxCellChars: { type: "number", description: "Truncate long cell values beyond N chars (default 200)" },
+          maskSensitive: { type: "boolean", description: "Mask sensitive columns (default true)" },
           maxOutputChars: { type: "number", description: "Truncate formatted output beyond this length (default 8000)" },
         },
         required: ["connection", "query"],
@@ -234,10 +236,54 @@ function getToolDefinitions() {
           database: { type: "string", description: "Optional database name" },
           limitPerQuery: { type: "number", description: "Max rows per query (default 30, max 200)" },
           maxCellChars: { type: "number", description: "Truncate long cell values beyond N chars (default 200)" },
+          maskSensitive: { type: "boolean", description: "Mask sensitive columns (default true)" },
           stopOnError: { type: "boolean", description: "Stop remaining queries on first error (default false)" },
           maxOutputChars: { type: "number", description: "Truncate formatted output beyond this length (default 10000)" },
         },
         required: ["connection", "queries"],
+      },
+    },
+    {
+      name: "db_explain",
+      description: "Run EXPLAIN on a read-only SQL or MongoDB query to inspect index usage and detect full-table-scan / filesort warnings.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          connection: { type: "string", description: "Connection name or ID" },
+          query: { type: "string", description: "Read-only SQL SELECT or MongoDB find/aggregate JSON" },
+          database: { type: "string", description: "Optional database name" },
+          maxOutputChars: { type: "number", description: "Truncate formatted output beyond this length (default 8000)" },
+        },
+        required: ["connection", "query"],
+      },
+    },
+    {
+      name: "db_dump_ddl",
+      description: "Export full database DDL (CREATE TABLE / VIEW / INDEX statements) for all matching objects.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          connection: { type: "string", description: "Connection name or ID" },
+          database: { type: "string", description: "Optional database name" },
+          search: { type: "string", description: "Optional table name filter" },
+          maxOutputChars: { type: "number", description: "Truncate formatted output beyond this length (default 12000)" },
+        },
+        required: ["connection"],
+      },
+    },
+    {
+      name: "db_schema_diff",
+      description: "Compare table, column, and index schemas between two connections or databases in one call.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          sourceConnection: { type: "string", description: "Source connection name or ID" },
+          sourceDatabase: { type: "string", description: "Optional source database name" },
+          targetConnection: { type: "string", description: "Target connection name or ID" },
+          targetDatabase: { type: "string", description: "Optional target database name" },
+          maxOutputChars: { type: "number", description: "Truncate formatted output beyond this length (default 10000)" },
+        },
+        required: ["sourceConnection", "targetConnection"],
       },
     },
     {
@@ -377,6 +423,7 @@ async function handleToolCall(name, args = {}) {
         where: args.where || "",
         sortBy: args.sortBy || "",
         sortDir: args.sortDir || "",
+        maskSensitive: args.maskSensitive !== false,
       });
       if (!res.ok) throw new Error(res.error || "预览数据失败");
       if (args.compact === false) return res;
@@ -387,6 +434,7 @@ async function handleToolCall(name, args = {}) {
         page: res.page,
         pageSize: res.pageSize,
         executionMs: res.executionMs,
+        ...(res.maskedColumns?.length ? { maskedColumns: res.maskedColumns } : {}),
         columns: tab.columns,
         rows: tab.rows,
       };
@@ -399,6 +447,7 @@ async function handleToolCall(name, args = {}) {
         query: args.query,
         limit: Math.min(1000, Math.max(1, Number(args.limit) || 50)),
         allowWrite: Boolean(args.allowWrite),
+        maskSensitive: args.maskSensitive !== false,
         source: "mcp",
       });
       if (res.needsConfirmation) {
@@ -412,6 +461,7 @@ async function handleToolCall(name, args = {}) {
         rowCount: res.rowCount ?? 0,
         truncated: Boolean(res.truncated),
         executionMs: res.executionMs ?? 0,
+        ...(res.maskedColumns?.length ? { maskedColumns: res.maskedColumns } : {}),
         columns: tab.columns,
         rows: tab.rows,
       };
@@ -426,6 +476,7 @@ async function handleToolCall(name, args = {}) {
         queries: args.queries,
         limitPerQuery: Math.min(200, Math.max(1, Number(args.limitPerQuery) || 30)),
         stopOnError: Boolean(args.stopOnError),
+        maskSensitive: args.maskSensitive !== false,
         source: "mcp",
       });
       if (!res.ok) throw new Error(res.error || "批量查询失败");
@@ -444,6 +495,46 @@ async function handleToolCall(name, args = {}) {
           };
         }),
       };
+    }
+    case "db_explain": {
+      if (!args.connection || !args.query) throw new Error("缺少参数: connection 或 query");
+      const res = await apiRequest("POST", "/api/db/explain", {
+        connection: args.connection,
+        database: args.database,
+        query: args.query,
+      });
+      if (!res.ok) throw new Error(res.error || "EXPLAIN 分析失败");
+      const tab = toCompactTabular(res.columns, res.rows, 300);
+      return {
+        dialect: res.dialect,
+        executionMs: res.executionMs ?? 0,
+        warnings: res.warnings || [],
+        columns: tab.columns,
+        rows: tab.rows,
+      };
+    }
+    case "db_dump_ddl": {
+      if (!args.connection) throw new Error("缺少参数: connection");
+      const res = await apiRequest("POST", "/api/db/dump-ddl", {
+        connection: args.connection,
+        database: args.database,
+        search: args.search || "",
+      });
+      if (!res.ok) throw new Error(res.error || "导出 DDL 失败");
+      return res;
+    }
+    case "db_schema_diff": {
+      if (!args.sourceConnection || !args.targetConnection) {
+        throw new Error("缺少参数: sourceConnection 或 targetConnection");
+      }
+      const res = await apiRequest("POST", "/api/db/schema-diff", {
+        sourceConnection: args.sourceConnection,
+        sourceDatabase: args.sourceDatabase,
+        targetConnection: args.targetConnection,
+        targetDatabase: args.targetDatabase,
+      });
+      if (!res.ok) throw new Error(res.error || "结构对比失败");
+      return res;
     }
     case "db_history": {
       const res = await apiRequest("GET", "/api/history");

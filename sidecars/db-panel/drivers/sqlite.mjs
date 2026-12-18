@@ -297,3 +297,116 @@ export async function truncateTable(conn, { table }) {
 export async function dropDatabase() {
   throw new Error("SQLite 为本地单文件数据库，不支持 DROP DATABASE；如需移除请删除连接或本地文件");
 }
+
+function buildWhereByKeysSqlite(colNames, keyValues) {
+  if (!keyValues || typeof keyValues !== "object") throw new Error("缺少主键/定位条件");
+  const entries = Object.entries(keyValues).filter(([k]) => colNames.includes(k));
+  if (entries.length === 0) throw new Error("定位条件不包含有效列名");
+  const clauses = [];
+  const params = [];
+  for (const [k, v] of entries) {
+    const qk = quoteIdent(k, "sqlite");
+    if (v === null || v === undefined) {
+      clauses.push(`${qk} IS NULL`);
+    } else {
+      clauses.push(`${qk} = ?`);
+      params.push(typeof v === "object" ? JSON.stringify(v) : v);
+    }
+  }
+  return { whereSql: clauses.join(" AND "), params };
+}
+
+export async function insertRow(conn, { table, row }) {
+  if (!table || !row || typeof row !== "object") throw new Error("缺少表名或插入行数据");
+  const db = openSqlite(conn, { writable: true });
+  try {
+    const meta = getSqliteMeta(db, table);
+    const validCols = new Set(meta.columns.map((c) => c.name));
+    const entries = Object.entries(row).filter(([k]) => validCols.has(k));
+    if (entries.length === 0) throw new Error("未提供任何有效列");
+    const colsSql = entries.map(([k]) => quoteIdent(k, "sqlite")).join(", ");
+    const placeholders = entries.map(() => "?").join(", ");
+    const vals = entries.map(([, v]) => (v === undefined ? null : (v !== null && typeof v === "object" ? JSON.stringify(v) : v)));
+    const info = db.prepare(`INSERT INTO ${quoteIdent(table, "sqlite")} (${colsSql}) VALUES (${placeholders})`).run(...vals);
+    return { ok: true, changes: Number(info.changes ?? 0), lastInsertRowid: serializeRow({ v: info.lastInsertRowid }).v };
+  } finally {
+    db.close();
+  }
+}
+
+export async function updateRow(conn, { table, keyValues, changes }) {
+  if (!table || !changes || typeof changes !== "object") throw new Error("缺少表名或更新字段");
+  const db = openSqlite(conn, { writable: true });
+  try {
+    const meta = getSqliteMeta(db, table);
+    const colNames = meta.columns.map((c) => c.name);
+    const { whereSql, params: whereParams } = buildWhereByKeysSqlite(colNames, keyValues);
+    const setEntries = Object.entries(changes).filter(([k]) => colNames.includes(k));
+    if (setEntries.length === 0) throw new Error("未提供可更新的有效列");
+    const setSql = setEntries.map(([k]) => `${quoteIdent(k, "sqlite")} = ?`).join(", ");
+    const setVals = setEntries.map(([, v]) => (v === undefined ? null : (v !== null && typeof v === "object" ? JSON.stringify(v) : v)));
+    const sql = `UPDATE ${quoteIdent(table, "sqlite")} SET ${setSql} WHERE ${whereSql}`;
+    const info = db.prepare(sql).run(...setVals, ...whereParams);
+    return { ok: true, changes: Number(info.changes ?? 0) };
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteRows(conn, { table, rowsKeys }) {
+  if (!table || !Array.isArray(rowsKeys) || rowsKeys.length === 0) throw new Error("请选择至少一行进行删除");
+  if (rowsKeys.length > 100) throw new Error("单次最多删除 100 行");
+  const db = openSqlite(conn, { writable: true });
+  try {
+    const meta = getSqliteMeta(db, table);
+    const colNames = meta.columns.map((c) => c.name);
+    let totalDeleted = 0;
+    db.exec("BEGIN");
+    try {
+      for (const kv of rowsKeys) {
+        const { whereSql, params } = buildWhereByKeysSqlite(colNames, kv);
+        const info = db.prepare(`DELETE FROM ${quoteIdent(table, "sqlite")} WHERE ${whereSql}`).run(...params);
+        totalDeleted += Number(info.changes ?? 0);
+      }
+      db.exec("COMMIT");
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch {}
+      throw err;
+    }
+    return { ok: true, deletedRows: totalDeleted };
+  } finally {
+    db.close();
+  }
+}
+
+export async function explainQuery(conn, { query }) {
+  const verdict = validateSqlQuery(query, { readOnly: true, allowWrite: false, dialect: "sqlite" });
+  if (!verdict.allowed) return { ok: false, error: verdict.error || "仅支持对只读 SELECT 语句执行 EXPLAIN" };
+  const started = Date.now();
+  const db = openSqlite(conn, { writable: false });
+  try {
+    const raw = db.prepare(`EXPLAIN QUERY PLAN ${String(query).trim()}`).all();
+    const rows = raw.map(serializeRow);
+    const warnings = [];
+    for (const r of rows) {
+      const detail = String(r.detail || "");
+      if (/^SCAN\b/i.test(detail) && !/USING (?:COVERING )?INDEX/i.test(detail)) {
+        warnings.push(`全表扫描风险: ${detail}`);
+      }
+      if (/USE TEMP B-TREE/i.test(detail)) {
+        warnings.push(`临时排序/分组 (TEMP B-TREE): ${detail}`);
+      }
+    }
+    return {
+      ok: true,
+      dialect: "sqlite",
+      executionMs: Date.now() - started,
+      warnings,
+      columns: inferColumnsFromRows(rows),
+      rows,
+      rawPlan: rows,
+    };
+  } finally {
+    db.close();
+  }
+}

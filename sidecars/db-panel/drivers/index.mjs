@@ -6,6 +6,7 @@ import * as mysql from "./mysql.mjs";
 import * as postgres from "./postgres.mjs";
 import * as mongodb from "./mongodb.mjs";
 import * as redis from "./redis.mjs";
+import { closeTunnels } from "./tunnel.mjs";
 
 export const DRIVERS = {
   sqlite,
@@ -39,5 +40,6 @@ export async function closeAllConnections(connId) {
     postgres.closeConnections(connId),
     mongodb.closeConnections(connId),
     redis.closeConnections(connId),
+    closeTunnels(connId),
   ]);
 }

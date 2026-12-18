@@ -175,6 +175,22 @@ async function getPgMeta(pool, tableRef) {
     rowCount = Number(cntRes.rows?.[0]?.cnt ?? 0);
   } catch {}
 
+  const colDefs = columns.map((c) => {
+    const parts = [`  ${quoteIdent(c.name, "postgres")} ${c.type || "text"}`];
+    if (!c.nullable) parts.push("NOT NULL");
+    if (c.defaultValue != null) parts.push(`DEFAULT ${c.defaultValue}`);
+    return parts.join(" ");
+  });
+  const pkCols = columns.filter((c) => c.pk).map((c) => quoteIdent(c.name, "postgres"));
+  if (pkCols.length > 0) {
+    colDefs.push(`  PRIMARY KEY (${pkCols.join(", ")})`);
+  }
+  const createTableDdl = `CREATE TABLE ${qt} (\n${colDefs.join(",\n")}\n);`;
+  const idxDdl = indexes
+    .filter((i) => !/\b_pkey\b/i.test(i.name))
+    .map((i) => i.definition + ";")
+    .join("\n");
+
   return {
     table: tableRef,
     schema,
@@ -182,7 +198,7 @@ async function getPgMeta(pool, tableRef) {
     kind: "table",
     columns,
     indexes,
-    ddl: indexes.map((i) => i.definition + ";").join("\n"),
+    ddl: [createTableDdl, idxDdl].filter(Boolean).join("\n\n"),
     stats: {
       rowCount,
       columnCount: columns.length,
@@ -342,4 +358,137 @@ export async function dropDatabase(conn, { database }) {
   const maintPool = getPool(conn, "postgres");
   await maintPool.query(`DROP DATABASE ${quoteIdent(dbName, "postgres")}`);
   return { ok: true, database: dbName };
+}
+
+function buildWhereByKeysPg(colNames, keyValues, startIdx = 1) {
+  if (!keyValues || typeof keyValues !== "object") throw new Error("缺少主键/定位条件");
+  const entries = Object.entries(keyValues).filter(([k]) => colNames.includes(k));
+  if (entries.length === 0) throw new Error("定位条件不包含有效列名");
+  const clauses = [];
+  const params = [];
+  let idx = startIdx;
+  for (const [k, v] of entries) {
+    const qk = quoteIdent(k, "postgres");
+    if (v === null || v === undefined) {
+      clauses.push(`${qk} IS NULL`);
+    } else {
+      clauses.push(`${qk} = $${idx++}`);
+      params.push(v);
+    }
+  }
+  return { whereSql: clauses.join(" AND "), params };
+}
+
+export async function insertRow(conn, { database, table, row }) {
+  if (!table || !row || typeof row !== "object") throw new Error("缺少表名或插入行数据");
+  const pool = getPool(conn, database || conn.database);
+  const meta = await getPgMeta(pool, table);
+  const validCols = new Set(meta.columns.map((c) => c.name));
+  const entries = Object.entries(row).filter(([k]) => validCols.has(k));
+  if (entries.length === 0) throw new Error("未提供任何有效列");
+  const qt = `${quoteIdent(meta.schema, "postgres")}.${quoteIdent(meta.tableName, "postgres")}`;
+  const colsSql = entries.map(([k]) => quoteIdent(k, "postgres")).join(", ");
+  const placeholders = entries.map((_, i) => `$${i + 1}`).join(", ");
+  const vals = entries.map(([, v]) => (v === undefined ? null : v));
+  const res = await pool.query(`INSERT INTO ${qt} (${colsSql}) VALUES (${placeholders})`, vals);
+  return { ok: true, changes: Number(res.rowCount ?? 0) };
+}
+
+export async function updateRow(conn, { database, table, keyValues, changes }) {
+  if (!table || !changes || typeof changes !== "object") throw new Error("缺少表名或更新字段");
+  const pool = getPool(conn, database || conn.database);
+  const meta = await getPgMeta(pool, table);
+  const colNames = meta.columns.map((c) => c.name);
+  const setEntries = Object.entries(changes).filter(([k]) => colNames.includes(k));
+  if (setEntries.length === 0) throw new Error("未提供可更新的有效列");
+  const setSql = setEntries.map(([k], i) => `${quoteIdent(k, "postgres")} = $${i + 1}`).join(", ");
+  const setVals = setEntries.map(([, v]) => (v === undefined ? null : v));
+  const { whereSql, params: whereParams } = buildWhereByKeysPg(colNames, keyValues, setEntries.length + 1);
+  const qt = `${quoteIdent(meta.schema, "postgres")}.${quoteIdent(meta.tableName, "postgres")}`;
+  const res = await pool.query(`UPDATE ${qt} SET ${setSql} WHERE ${whereSql}`, [...setVals, ...whereParams]);
+  return { ok: true, changes: Number(res.rowCount ?? 0) };
+}
+
+export async function deleteRows(conn, { database, table, rowsKeys }) {
+  if (!table || !Array.isArray(rowsKeys) || rowsKeys.length === 0) throw new Error("请选择至少一行进行删除");
+  if (rowsKeys.length > 100) throw new Error("单次最多删除 100 行");
+  const pool = getPool(conn, database || conn.database);
+  const meta = await getPgMeta(pool, table);
+  const colNames = meta.columns.map((c) => c.name);
+  const qt = `${quoteIdent(meta.schema, "postgres")}.${quoteIdent(meta.tableName, "postgres")}`;
+  const client = await pool.connect();
+  let totalDeleted = 0;
+  try {
+    await client.query("BEGIN");
+    for (const kv of rowsKeys) {
+      const { whereSql, params } = buildWhereByKeysPg(colNames, kv, 1);
+      const res = await client.query(`DELETE FROM ${qt} WHERE ${whereSql}`, params);
+      totalDeleted += Number(res.rowCount ?? 0);
+    }
+    await client.query("COMMIT");
+    return { ok: true, deletedRows: totalDeleted };
+  } catch (err) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function explainQuery(conn, { database, query }) {
+  const verdict = validateSqlQuery(query, { readOnly: true, allowWrite: false, dialect: "postgres" });
+  if (!verdict.allowed) return { ok: false, error: verdict.error || "仅支持对只读 SELECT 语句执行 EXPLAIN" };
+  const started = Date.now();
+  const pool = getPool(conn, database || conn.database);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN READ ONLY");
+    const res = await client.query(`EXPLAIN (FORMAT JSON, COSTS true) ${String(query).trim()}`);
+    await client.query("ROLLBACK");
+    const rawPlan = res.rows?.[0]?.["QUERY PLAN"] || [];
+    const warnings = [];
+    const steps = [];
+    const walk = (node, depth = 0) => {
+      if (!node || typeof node !== "object") return;
+      const nodeType = node["Node Type"] || "";
+      const rel = node["Relation Name"] || node["Index Name"] || "";
+      const cost = node["Total Cost"] != null ? Number(node["Total Cost"]).toFixed(2) : "";
+      const planRows = node["Plan Rows"] ?? "";
+      steps.push({
+        step: `${"  ".repeat(depth)}${nodeType}`,
+        relation: rel,
+        cost,
+        rows: planRows,
+        filter: node["Filter"] || node["Index Cond"] || "",
+      });
+      if (nodeType === "Seq Scan") {
+        warnings.push(`顺序全表扫描 (Seq Scan): ${rel || "未知表"}（预估 ${planRows} 行，cost=${cost}）`);
+      }
+      if (nodeType === "Sort" && Number(node["Plan Rows"] || 0) > 1000) {
+        warnings.push(`大数据量排序 (Sort): 预估 ${planRows} 行`);
+      }
+      if (Array.isArray(node.Plans)) {
+        for (const child of node.Plans) walk(child, depth + 1);
+      }
+    };
+    if (Array.isArray(rawPlan) && rawPlan[0]?.Plan) walk(rawPlan[0].Plan, 0);
+    return {
+      ok: true,
+      dialect: "postgres",
+      executionMs: Date.now() - started,
+      warnings,
+      columns: [
+        { key: "step", title: "算子节点" },
+        { key: "relation", title: "目标表/索引" },
+        { key: "cost", title: "总成本" },
+        { key: "rows", title: "预估行数" },
+        { key: "filter", title: "过滤/索引条件" },
+      ],
+      rows: steps,
+      rawPlan,
+    };
+  } finally {
+    try { await client.query("ROLLBACK"); } catch {}
+    client.release();
+  }
 }

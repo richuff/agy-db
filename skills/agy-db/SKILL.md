@@ -15,7 +15,8 @@ Provides a Richuff UI database viewer mounted under Antigravity's Plugins sideba
 4. **Keep compact mode on & select only needed columns**:
    - `db_preview_data`, `db_query`, `db_batch_query`, and `db_describe_table` default to `compact: true` (columnar `columns + rows[][]` without repeated keys, cells truncated at `maxCellChars: 200`). Never disable `compact` unless you explicitly need full DDL or untruncated raw JSON blobs.
    - In `db_query` / `db_batch_query`, explicitly project needed columns (`SELECT id, status FROM ... LIMIT 20`) instead of `SELECT *` without a `LIMIT`.
-5. **Read-only by default**: `db_query` / `db_batch_query` enforce single-statement read-only queries (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, safe `PRAGMA`, MongoDB `find`/`aggregate`/`count`/`distinct`, Redis read commands). Never attempt writes unless the user explicitly configured the connection as writable and asked for the change (`allowWrite: true`).
+5. **Sensitive column masking & read-only by default**: `db_preview_data`, `db_query`, and `db_batch_query` automatically mask sensitive fields (`password`, `secret`, `token`, `api_key`, `phone`, `id_card`, etc.) by default (`maskSensitive: true`); only pass `maskSensitive: false` if explicitly required by the user. `db_query` / `db_batch_query` enforce single-statement read-only queries unless the connection is writable and `allowWrite: true` is passed.
+6. **Plan & schema analysis in one shot**: Use `db_explain` to diagnose slow queries / full-table scans (`ALL`, `Seq Scan`, `COLLSCAN`, `SCAN`), `db_dump_ddl` to export complete DDL, and `db_schema_diff` to compare two environments/databases in a single call.
 
 ## Compact MCP Signatures
 
@@ -26,7 +27,10 @@ Provides a Richuff UI database viewer mounted under Antigravity's Plugins sideba
 - `db_schema_overview`: `{ connection, database?, search?, limit?, includeCounts? }`
 - `db_describe_table`: `{ connection, table, database?, compact? }`
 - `db_quick_stats`: `{ connection, table, database?, columns? }`
-- `db_preview_data`: `{ connection, table, database?, page?, pageSize?, search?, where?, sortBy?, sortDir?, compact?, maxCellChars? }`
-- `db_query`: `{ connection, query, database?, limit?, allowWrite?, compact?, maxCellChars?, maxOutputChars? }`
-- `db_batch_query`: `{ connection, queries[], database?, limitPerQuery?, maxCellChars?, stopOnError?, maxOutputChars? }`
+- `db_preview_data`: `{ connection, table, database?, page?, pageSize?, search?, where?, sortBy?, sortDir?, compact?, maxCellChars?, maskSensitive? }`
+- `db_query`: `{ connection, query, database?, limit?, allowWrite?, compact?, maxCellChars?, maskSensitive?, maxOutputChars? }`
+- `db_batch_query`: `{ connection, queries[], database?, limitPerQuery?, maxCellChars?, maskSensitive?, stopOnError?, maxOutputChars? }`
+- `db_explain`: `{ connection, query, database?, maxOutputChars? }`
+- `db_dump_ddl`: `{ connection, database?, search?, maxOutputChars? }`
+- `db_schema_diff`: `{ sourceConnection, sourceDatabase?, targetConnection, targetDatabase?, maxOutputChars? }`
 - `db_history`: `{ limit?, connection? }`

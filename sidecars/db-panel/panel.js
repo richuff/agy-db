@@ -890,6 +890,60 @@
     };
   }
 
+  // ../richuff-ui/src/vanilla/components/Checkbox.ts
+  function createCheckbox({
+    checked = false,
+    indeterminate = false,
+    label = "",
+    disabled = false,
+    className = "",
+    onChange
+  } = {}) {
+    let state = Boolean(checked);
+    let indet = Boolean(indeterminate);
+    const root = document.createElement("label");
+    root.className = cn("rui-checkbox", disabled ? "is-disabled" : "", className);
+    const box = document.createElement("button");
+    box.type = "button";
+    box.setAttribute("role", "checkbox");
+    box.disabled = Boolean(disabled);
+    root.appendChild(box);
+    if (label) {
+      const span = document.createElement("span");
+      span.textContent = label;
+      root.appendChild(span);
+    }
+    const sync = () => {
+      box.setAttribute("aria-checked", indet ? "mixed" : String(state));
+      box.className = cn(
+        "rui-checkbox__box",
+        state ? "is-checked" : "",
+        !state && indet ? "is-indeterminate" : ""
+      );
+      box.innerHTML = "";
+      if (state) box.appendChild(createSvgElement("check", { size: 12, strokeWidth: 2.5 }));
+      else if (indet) box.appendChild(createSvgElement("minus", { size: 12, strokeWidth: 2.5 }));
+    };
+    box.addEventListener("click", () => {
+      if (disabled) return;
+      indet = false;
+      state = !state;
+      sync();
+      onChange?.(state);
+    });
+    sync();
+    return {
+      el: root,
+      isChecked: () => state,
+      setChecked: (v) => {
+        indet = false;
+        state = Boolean(v);
+        sync();
+      },
+      destroy: () => root.remove()
+    };
+  }
+
   // ../richuff-ui/src/vanilla/components/Switch.ts
   function createSwitch({
     checked = false,
@@ -1520,7 +1574,7 @@
   }
 
   // src/panel/styles.css
-  var styles_default = '/* agy-db \u2014 \u57FA\u4E8E Richuff UI Light-Glass \u8BBE\u8BA1\u4EE4\u724C\u7684\u5DE5\u4F5C\u533A\u6837\u5F0F */\n\n#__agy_db_item__ {\n  display: flex;\n}\n#__agy_db_item__ .agy-ic {\n  width: 16px;\n  height: 16px;\n  flex: 0 0 16px;\n  opacity: 0.9;\n  color: #4f46e5;\n}\n\n/* \u786E\u4FDD\u5F39\u51FA\u5C42\u53E0\u5728 Antigravity UI \u53CA\u5DE5\u4F5C\u533A\u4E4B\u4E0A */\n#__agy_db_root__ {\n  position: fixed;\n  inset: 0;\n  z-index: 2147480000;\n  display: none;\n  align-items: center;\n  justify-content: center;\n  padding: 18px;\n  background: rgba(15, 23, 42, 0.45);\n  backdrop-filter: blur(5px);\n  -webkit-backdrop-filter: blur(5px);\n  font-family: var(--rui-font-sans);\n  font-size: 13px;\n  line-height: 1.5;\n  color: var(--rui-text-primary);\n  box-sizing: border-box;\n}\n#__agy_db_root__.is-open {\n  display: flex;\n  animation: huiContentEnter 180ms var(--rui-ease);\n}\n#__agy_db_root__ *,\n#__agy_db_root__ *::before,\n#__agy_db_root__ *::after,\n.adb-portal-scope *,\n.adb-portal-scope *::before,\n.adb-portal-scope *::after {\n  box-sizing: border-box;\n}\n\n/* \u63D0\u5347 Richuff UI \u6302\u8F7D\u5230 body \u7684\u95E8\u6237\u5C42 z-index\uFF0C\u907F\u514D\u88AB\u5BBF\u4E3B\u9875\u906E\u6321 */\n.rui-modal-backdrop,\n.rui-drawer-backdrop {\n  z-index: 2147481000 !important;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-primary);\n}\n.rui-select-popper,\n.rui-dropdown-menu,\n.rui-popconfirm-panel {\n  z-index: 2147482000 !important;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-primary);\n}\n.rui-toast-container {\n  z-index: 2147483000 !important;\n}\n.rui-tooltip {\n  z-index: 2147483500 !important;\n}\n\n/* \u4E3B\u7A97\u53E3\u5BB9\u5668 */\n.adb-shell {\n  width: min(1440px, calc(100vw - 36px));\n  height: min(920px, calc(100vh - 36px));\n  display: flex;\n  flex-direction: column;\n  background: var(--rui-surface-canvas);\n  border: 1px solid rgba(255, 255, 255, 0.72);\n  border-radius: 20px;\n  box-shadow: 0 28px 80px -16px rgba(15, 23, 42, 0.36), 0 0 0 1px rgba(15, 23, 42, 0.08);\n  overflow: hidden;\n  color: var(--rui-text-primary);\n}\n\n/* \u9876\u680F */\n.adb-topbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  min-height: 54px;\n  padding: 8px 16px;\n  background: rgba(255, 255, 255, 0.92);\n  backdrop-filter: blur(12px);\n  border-bottom: 1px solid var(--rui-border-hairline);\n  flex-shrink: 0;\n}\n.adb-topbar-left {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  flex: 1;\n}\n.adb-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.015em;\n  color: var(--rui-text-primary);\n  white-space: nowrap;\n}\n.adb-brand-icon {\n  width: 30px;\n  height: 30px;\n  border-radius: 10px;\n  display: grid;\n  place-items: center;\n  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);\n  color: #ffffff;\n  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);\n  flex-shrink: 0;\n}\n.adb-active-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  max-width: 460px;\n  padding: 4px 10px;\n  border-radius: 999px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);\n}\n.adb-active-name {\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--rui-text-primary);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-active-meta {\n  font-size: 11.5px;\n  font-family: var(--rui-font-mono);\n  color: var(--rui-text-muted);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-topbar-right {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.adb-action-group {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding-right: 8px;\n  border-right: 1px solid var(--rui-border-hairline);\n}\n\n/* \u4E3B\u4F53\u5E03\u5C40 */\n.adb-body {\n  display: flex;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;\n}\n.adb-sidebar {\n  width: 280px;\n  flex: 0 0 280px;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  padding: 12px;\n  background: rgba(255, 255, 255, 0.78);\n  border-right: 1px solid var(--rui-border-hairline);\n  min-height: 0;\n  transition: width 180ms var(--rui-ease), padding 180ms var(--rui-ease);\n}\n.adb-shell[data-sidebar-collapsed="true"] .adb-sidebar {\n  width: 0;\n  flex-basis: 0;\n  padding: 0;\n  border-right: none;\n  overflow: hidden;\n}\n.adb-side-block {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n.adb-side-label {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--rui-text-muted);\n  padding: 0 2px;\n}\n.adb-side-search {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n.adb-db-select-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n.adb-db-select-row .rui-select {\n  flex: 1;\n  min-width: 0;\n}\n.adb-side-search .rui-input {\n  padding: 6px 10px;\n  font-size: 12.5px;\n}\n.adb-table-list {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding-right: 2px;\n}\n.adb-table-item {\n  width: 100%;\n  border: 1px solid transparent;\n  background: transparent;\n  border-radius: 10px;\n  padding: 3px 4px 3px 6px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-secondary);\n  transition: background-color 140ms var(--rui-ease), border-color 140ms var(--rui-ease), color 140ms var(--rui-ease);\n}\n.adb-table-item:hover {\n  background: #ffffff;\n  border-color: var(--rui-border-hairline);\n  color: var(--rui-text-primary);\n}\n.adb-table-item.is-active {\n  background: var(--rui-brand-soft);\n  border-color: rgba(79, 70, 229, 0.24);\n  color: var(--rui-brand-hover);\n  font-weight: 600;\n}\n.adb-table-item__main {\n  flex: 1;\n  min-width: 0;\n  border: none;\n  background: transparent;\n  padding: 4px 2px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  cursor: pointer;\n  text-align: left;\n  font: inherit;\n  color: inherit;\n}\n.adb-table-item__left {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  min-width: 0;\n  flex: 1;\n}\n.adb-table-item__name {\n  font-size: 12.5px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-table-item__meta {\n  font-size: 11px;\n  font-family: var(--rui-font-mono);\n  color: var(--rui-text-muted);\n  flex-shrink: 0;\n}\n.adb-table-item__more {\n  width: 24px;\n  height: 24px;\n  flex: 0 0 24px;\n  border: none;\n  border-radius: 7px;\n  background: transparent;\n  color: var(--rui-text-muted);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  opacity: 0.45;\n  transition: opacity 120ms var(--rui-ease), background-color 120ms var(--rui-ease), color 120ms var(--rui-ease);\n}\n.adb-table-item:hover .adb-table-item__more,\n.adb-table-item.is-active .adb-table-item__more,\n.adb-table-item__more:focus-visible {\n  opacity: 1;\n}\n.adb-table-item__more:hover {\n  background: rgba(79, 70, 229, 0.1);\n  color: var(--rui-brand-primary);\n}\n\n/* \u53F3\u4FA7\u5DE5\u4F5C\u533A */\n.adb-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  padding: 14px 16px;\n  gap: 12px;\n  overflow: hidden;\n}\n.adb-main-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  flex-wrap: wrap;\n  flex-shrink: 0;\n}\n.adb-main-content {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  overflow: hidden;\n}\n.adb-scroll-pane {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n/* \u5DE5\u5177\u6761\u4E0E\u8868\u683C\u589E\u5F3A */\n.adb-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 10px 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  border-radius: 14px;\n  box-shadow: var(--rui-shadow-card);\n  flex-shrink: 0;\n}\n.adb-toolbar-group {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  min-width: 0;\n}\n.adb-grid-box {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  border-radius: 14px;\n  box-shadow: var(--rui-shadow-card);\n  overflow: hidden;\n}\n.adb-grid-scroll {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n}\n.adb-grid-scroll .rui-table-wrap {\n  border: none;\n  border-radius: 0;\n  overflow: visible;\n}\n.adb-grid-scroll .rui-table th {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  background: #f8fafc;\n  white-space: nowrap;\n}\n.adb-grid-scroll .rui-table th .th-label[data-col-insert="true"] {\n  cursor: pointer;\n  border-radius: 5px;\n  padding: 2px 4px;\n  margin: -2px -4px;\n  transition: background-color 120ms var(--rui-ease), color 120ms var(--rui-ease);\n}\n.adb-grid-scroll .rui-table th .th-label[data-col-insert="true"]:hover {\n  background: var(--rui-brand-soft);\n  color: var(--rui-brand-primary);\n}\n.adb-grid-scroll .rui-table td {\n  max-width: 280px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  cursor: pointer;\n}\n.adb-null-chip {\n  display: inline-block;\n  padding: 1px 6px;\n  border-radius: 6px;\n  background: #f1f5f9;\n  color: #94a3b8;\n  font-size: 11px;\n  font-style: italic;\n}\n.adb-grid-footer {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  flex-wrap: wrap;\n  padding: 10px 14px;\n  border-top: 1px solid var(--rui-border-hairline);\n  background: #f8fafc;\n  flex-shrink: 0;\n}\n.adb-query-preview {\n  font-family: var(--rui-font-mono);\n  font-size: 11.5px;\n  color: var(--rui-text-muted);\n  max-width: 520px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u67E5\u8BE2\u63A7\u5236\u53F0 */\n.adb-console-editor {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.adb-sql-textarea {\n  font-family: var(--rui-font-mono) !important;\n  font-size: 12.5px !important;\n  line-height: 1.55 !important;\n  min-height: 118px;\n  resize: vertical;\n}\n.adb-snippets {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.adb-code-pre {\n  margin: 0;\n  padding: 12px 14px;\n  border-radius: 12px;\n  background: #f8fafc;\n  border: 1px solid var(--rui-border-hairline);\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  line-height: 1.55;\n  color: var(--rui-text-primary);\n  white-space: pre-wrap;\n  word-break: break-word;\n  overflow: auto;\n  max-height: 420px;\n}\n\n/* \u8868\u5355\u5E03\u5C40 */\n.adb-form-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n.adb-field {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n.adb-field--full {\n  grid-column: 1 / -1;\n}\n.adb-field label {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--rui-text-secondary);\n}\n.adb-scan-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  max-height: 220px;\n  overflow-y: auto;\n  margin-top: 8px;\n}\n.adb-scan-item {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--rui-border-hairline);\n  background: #f8fafc;\n  cursor: pointer;\n}\n.adb-scan-item:hover {\n  background: #ffffff;\n  border-color: var(--rui-brand-primary);\n}\n\n/* \u5386\u53F2\u5361\u7247 */\n.adb-history-item {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 12px 14px;\n  border-radius: 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n}\n.adb-history-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n.adb-history-sql {\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  color: var(--rui-text-primary);\n  background: #f8fafc;\n  border-radius: 8px;\n  padding: 7px 10px;\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n\n/* \u6B22\u8FCE\u7A7A\u72B6\u6001 */\n.adb-welcome {\n  margin: auto;\n  width: min(640px, 100%);\n}\n.adb-driver-chips {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: center;\n  gap: 8px;\n  margin-top: 12px;\n}\n';
+  var styles_default = '/* agy-db \u2014 \u57FA\u4E8E Richuff UI Light-Glass \u8BBE\u8BA1\u4EE4\u724C\u7684\u5DE5\u4F5C\u533A\u6837\u5F0F */\n\n#__agy_db_item__ {\n  display: flex;\n}\n#__agy_db_item__ .agy-ic {\n  width: 16px;\n  height: 16px;\n  flex: 0 0 16px;\n  opacity: 0.9;\n  color: #4f46e5;\n}\n\n/* \u786E\u4FDD\u5F39\u51FA\u5C42\u53E0\u5728 Antigravity UI \u53CA\u5DE5\u4F5C\u533A\u4E4B\u4E0A */\n#__agy_db_root__ {\n  position: fixed;\n  inset: 0;\n  z-index: 2147480000;\n  display: none;\n  align-items: center;\n  justify-content: center;\n  padding: 18px;\n  background: rgba(15, 23, 42, 0.45);\n  backdrop-filter: blur(5px);\n  -webkit-backdrop-filter: blur(5px);\n  font-family: var(--rui-font-sans);\n  font-size: 13px;\n  line-height: 1.5;\n  color: var(--rui-text-primary);\n  box-sizing: border-box;\n}\n#__agy_db_root__.is-open {\n  display: flex;\n  animation: huiContentEnter 180ms var(--rui-ease);\n}\n#__agy_db_root__ *,\n#__agy_db_root__ *::before,\n#__agy_db_root__ *::after,\n.adb-portal-scope *,\n.adb-portal-scope *::before,\n.adb-portal-scope *::after {\n  box-sizing: border-box;\n}\n\n/* \u63D0\u5347 Richuff UI \u6302\u8F7D\u5230 body \u7684\u95E8\u6237\u5C42 z-index\uFF0C\u907F\u514D\u88AB\u5BBF\u4E3B\u9875\u906E\u6321 */\n.rui-modal-backdrop,\n.rui-drawer-backdrop {\n  z-index: 2147481000 !important;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-primary);\n}\n.rui-select-popper,\n.rui-dropdown-menu,\n.rui-popconfirm-panel {\n  z-index: 2147482000 !important;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-primary);\n}\n.rui-toast-container {\n  z-index: 2147483000 !important;\n}\n.rui-tooltip {\n  z-index: 2147483500 !important;\n}\n\n/* \u4E3B\u7A97\u53E3\u5BB9\u5668 */\n.adb-shell {\n  width: min(1440px, calc(100vw - 36px));\n  height: min(920px, calc(100vh - 36px));\n  display: flex;\n  flex-direction: column;\n  background: var(--rui-surface-canvas);\n  border: 1px solid rgba(255, 255, 255, 0.72);\n  border-radius: 20px;\n  box-shadow: 0 28px 80px -16px rgba(15, 23, 42, 0.36), 0 0 0 1px rgba(15, 23, 42, 0.08);\n  overflow: hidden;\n  color: var(--rui-text-primary);\n}\n\n/* \u9876\u680F */\n.adb-topbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  min-height: 54px;\n  padding: 8px 16px;\n  background: rgba(255, 255, 255, 0.92);\n  backdrop-filter: blur(12px);\n  border-bottom: 1px solid var(--rui-border-hairline);\n  flex-shrink: 0;\n}\n.adb-topbar-left {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  flex: 1;\n}\n.adb-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.015em;\n  color: var(--rui-text-primary);\n  white-space: nowrap;\n}\n.adb-brand-icon {\n  width: 30px;\n  height: 30px;\n  border-radius: 10px;\n  display: grid;\n  place-items: center;\n  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);\n  color: #ffffff;\n  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);\n  flex-shrink: 0;\n}\n.adb-active-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  max-width: 460px;\n  padding: 4px 10px;\n  border-radius: 999px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);\n}\n.adb-active-name {\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--rui-text-primary);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-active-meta {\n  font-size: 11.5px;\n  font-family: var(--rui-font-mono);\n  color: var(--rui-text-muted);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-topbar-right {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.adb-action-group {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding-right: 8px;\n  border-right: 1px solid var(--rui-border-hairline);\n}\n\n/* \u4E3B\u4F53\u5E03\u5C40 */\n.adb-body {\n  display: flex;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;\n}\n.adb-sidebar {\n  width: 280px;\n  flex: 0 0 280px;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  padding: 12px;\n  background: rgba(255, 255, 255, 0.78);\n  border-right: 1px solid var(--rui-border-hairline);\n  min-height: 0;\n  transition: width 180ms var(--rui-ease), padding 180ms var(--rui-ease);\n}\n.adb-shell[data-sidebar-collapsed="true"] .adb-sidebar {\n  width: 0;\n  flex-basis: 0;\n  padding: 0;\n  border-right: none;\n  overflow: hidden;\n}\n.adb-side-block {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n.adb-side-label {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--rui-text-muted);\n  padding: 0 2px;\n}\n.adb-side-search {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n.adb-db-select-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n.adb-db-select-row .rui-select {\n  flex: 1;\n  min-width: 0;\n}\n.adb-side-search .rui-input {\n  padding: 6px 10px;\n  font-size: 12.5px;\n}\n.adb-table-list {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding-right: 2px;\n}\n.adb-table-item {\n  width: 100%;\n  border: 1px solid transparent;\n  background: transparent;\n  border-radius: 10px;\n  padding: 3px 4px 3px 6px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-secondary);\n  transition: background-color 140ms var(--rui-ease), border-color 140ms var(--rui-ease), color 140ms var(--rui-ease);\n}\n.adb-table-item:hover {\n  background: #ffffff;\n  border-color: var(--rui-border-hairline);\n  color: var(--rui-text-primary);\n}\n.adb-table-item.is-active {\n  background: var(--rui-brand-soft);\n  border-color: rgba(79, 70, 229, 0.24);\n  color: var(--rui-brand-hover);\n  font-weight: 600;\n}\n.adb-table-item__main {\n  flex: 1;\n  min-width: 0;\n  border: none;\n  background: transparent;\n  padding: 4px 2px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  cursor: pointer;\n  text-align: left;\n  font: inherit;\n  color: inherit;\n}\n.adb-table-item__left {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  min-width: 0;\n  flex: 1;\n}\n.adb-table-item__name {\n  font-size: 12.5px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-table-item__meta {\n  font-size: 11px;\n  font-family: var(--rui-font-mono);\n  color: var(--rui-text-muted);\n  flex-shrink: 0;\n}\n.adb-table-item__more {\n  width: 24px;\n  height: 24px;\n  flex: 0 0 24px;\n  border: none;\n  border-radius: 7px;\n  background: transparent;\n  color: var(--rui-text-muted);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  opacity: 0.45;\n  transition: opacity 120ms var(--rui-ease), background-color 120ms var(--rui-ease), color 120ms var(--rui-ease);\n}\n.adb-table-item:hover .adb-table-item__more,\n.adb-table-item.is-active .adb-table-item__more,\n.adb-table-item__more:focus-visible {\n  opacity: 1;\n}\n.adb-table-item__more:hover {\n  background: rgba(79, 70, 229, 0.1);\n  color: var(--rui-brand-primary);\n}\n\n/* \u53F3\u4FA7\u5DE5\u4F5C\u533A */\n.adb-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  padding: 14px 16px;\n  gap: 12px;\n  overflow: hidden;\n}\n.adb-main-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  flex-wrap: wrap;\n  flex-shrink: 0;\n}\n.adb-main-content {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  overflow: hidden;\n}\n.adb-scroll-pane {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n/* \u5DE5\u5177\u6761\u4E0E\u8868\u683C\u589E\u5F3A */\n.adb-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 10px 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  border-radius: 14px;\n  box-shadow: var(--rui-shadow-card);\n  flex-shrink: 0;\n}\n.adb-toolbar-group {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  min-width: 0;\n}\n.adb-grid-box {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  border-radius: 14px;\n  box-shadow: var(--rui-shadow-card);\n  overflow: hidden;\n}\n.adb-grid-scroll {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n}\n.adb-grid-scroll .rui-table-wrap {\n  border: none;\n  border-radius: 0;\n  overflow: visible;\n}\n.adb-grid-scroll .rui-table th {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  background: #f8fafc;\n  white-space: nowrap;\n}\n.adb-grid-scroll .rui-table th .th-label[data-col-insert="true"] {\n  cursor: pointer;\n  border-radius: 5px;\n  padding: 2px 4px;\n  margin: -2px -4px;\n  transition: background-color 120ms var(--rui-ease), color 120ms var(--rui-ease);\n}\n.adb-grid-scroll .rui-table th .th-label[data-col-insert="true"]:hover {\n  background: var(--rui-brand-soft);\n  color: var(--rui-brand-primary);\n}\n.adb-grid-scroll .rui-table td {\n  max-width: 280px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  cursor: pointer;\n}\n.adb-null-chip {\n  display: inline-block;\n  padding: 1px 6px;\n  border-radius: 6px;\n  background: #f1f5f9;\n  color: #94a3b8;\n  font-size: 11px;\n  font-style: italic;\n}\n.adb-grid-footer {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  flex-wrap: wrap;\n  padding: 10px 14px;\n  border-top: 1px solid var(--rui-border-hairline);\n  background: #f8fafc;\n  flex-shrink: 0;\n}\n.adb-query-preview {\n  font-family: var(--rui-font-mono);\n  font-size: 11.5px;\n  color: var(--rui-text-muted);\n  max-width: 520px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u67E5\u8BE2\u63A7\u5236\u53F0 */\n.adb-console-editor {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.adb-sql-textarea {\n  font-family: var(--rui-font-mono) !important;\n  font-size: 12.5px !important;\n  line-height: 1.55 !important;\n  min-height: 118px;\n  resize: vertical;\n}\n.adb-snippets {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.adb-code-pre {\n  margin: 0;\n  padding: 12px 14px;\n  border-radius: 12px;\n  background: #f8fafc;\n  border: 1px solid var(--rui-border-hairline);\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  line-height: 1.55;\n  color: var(--rui-text-primary);\n  white-space: pre-wrap;\n  word-break: break-word;\n  overflow: auto;\n  max-height: 420px;\n}\n\n/* \u8868\u5355\u5E03\u5C40 */\n.adb-form-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n.adb-field {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n.adb-field--full {\n  grid-column: 1 / -1;\n}\n.adb-field label {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--rui-text-secondary);\n}\n.adb-scan-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  max-height: 220px;\n  overflow-y: auto;\n  margin-top: 8px;\n}\n.adb-scan-item {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--rui-border-hairline);\n  background: #f8fafc;\n  cursor: pointer;\n}\n.adb-scan-item:hover {\n  background: #ffffff;\n  border-color: var(--rui-brand-primary);\n}\n\n/* \u5386\u53F2\u5361\u7247 */\n.adb-history-item {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 12px 14px;\n  border-radius: 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n}\n.adb-history-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n.adb-history-sql {\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  color: var(--rui-text-primary);\n  background: #f8fafc;\n  border-radius: 8px;\n  padding: 7px 10px;\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n\n/* \u6B22\u8FCE\u7A7A\u72B6\u6001 */\n.adb-welcome {\n  margin: auto;\n  width: min(640px, 100%);\n}\n.adb-driver-chips {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: center;\n  gap: 8px;\n  margin-top: 12px;\n}\n\n/* \u8868\u683C\u589E\u5F3A\uFF1A\u5217\u5BBD\u62D6\u62FD\u3001\u9996\u5217\u56FA\u5B9A\u3001\u52FE\u9009\u6846\u3001\u53CC\u51FB\u884C\u5185\u7F16\u8F91 */\n.adb-grid-scroll .rui-table th {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  background: #f8fafc;\n  white-space: nowrap;\n}\n.adb-col-resizer {\n  position: absolute;\n  top: 4px;\n  right: 0;\n  bottom: 4px;\n  width: 6px;\n  cursor: col-resize;\n  border-radius: 3px;\n  transition: background-color 120ms var(--rui-ease);\n}\n.adb-col-resizer:hover,\n.adb-col-resizer.is-resizing {\n  background: var(--rui-brand-primary);\n}\n.adb-grid-scroll .rui-table th.adb-sticky-col,\n.adb-grid-scroll .rui-table td.adb-sticky-col {\n  position: sticky;\n  left: 0;\n  z-index: 3;\n  background: #ffffff;\n  box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.12);\n}\n.adb-grid-scroll .rui-table th.adb-sticky-col {\n  z-index: 5;\n  background: #f8fafc;\n}\n.adb-grid-scroll .rui-table th.adb-sticky-col-2,\n.adb-grid-scroll .rui-table td.adb-sticky-col-2 {\n  position: sticky;\n  left: 38px;\n  z-index: 3;\n  background: #ffffff;\n  box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.12);\n}\n.adb-grid-scroll .rui-table th.adb-sticky-col-2 {\n  z-index: 5;\n  background: #f8fafc;\n}\n.adb-grid-scroll .rui-table tbody tr:nth-child(even) td.adb-sticky-col,\n.adb-grid-scroll .rui-table tbody tr:nth-child(even) td.adb-sticky-col-2 {\n  background: #f8fafc;\n}\n.adb-grid-scroll .rui-table th.adb-check-col,\n.adb-grid-scroll .rui-table td.adb-check-col {\n  width: 38px;\n  min-width: 38px;\n  max-width: 38px;\n  padding: 6px 8px !important;\n  text-align: center;\n  cursor: default;\n}\n.adb-check-col input[type="checkbox"] {\n  width: 15px;\n  height: 15px;\n  accent-color: var(--rui-brand-primary);\n  cursor: pointer;\n  vertical-align: middle;\n}\n.adb-grid-scroll .rui-table td.adb-cell-editable:hover {\n  outline: 1px dashed rgba(91, 92, 240, 0.45);\n  outline-offset: -2px;\n}\n.adb-inline-input {\n  width: 100%;\n  min-width: 90px;\n  padding: 2px 6px;\n  border-radius: 6px;\n  border: 1.5px solid var(--rui-brand-primary);\n  background: #ffffff;\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  color: var(--rui-text-primary);\n  outline: none;\n  box-shadow: 0 0 0 3px rgba(91, 92, 240, 0.14);\n}\n.adb-row-actions-col {\n  width: 1%;\n  white-space: nowrap;\n  text-align: right;\n}\n\n/* \u5217\u663E\u793A\u9009\u62E9\u5668\u5F39\u51FA\u5C42 */\n.adb-popover-anchor {\n  position: relative;\n  display: inline-flex;\n}\n.adb-col-picker-panel {\n  position: fixed;\n  z-index: 2147482400;\n  width: 240px;\n  max-height: 320px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 10px 12px;\n  border-radius: 14px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  box-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.22);\n  font-family: var(--rui-font-sans);\n}\n.adb-col-picker-list {\n  overflow-y: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  max-height: 220px;\n  padding-right: 4px;\n}\n\n/* \u67E5\u8BE2\u63A7\u5236\u53F0\u591A\u6807\u7B7E\u4E0E\u81EA\u52A8\u8865\u5168 */\n.adb-qtabs {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: nowrap;\n  overflow-x: auto;\n  padding-bottom: 2px;\n}\n.adb-qtab {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 5px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--rui-border-hairline);\n  background: rgba(255, 255, 255, 0.72);\n  color: var(--rui-text-secondary);\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  transition: all 120ms var(--rui-ease);\n}\n.adb-qtab:hover {\n  background: #ffffff;\n  color: var(--rui-text-primary);\n}\n.adb-qtab.is-active {\n  background: var(--rui-brand-soft);\n  border-color: rgba(91, 92, 240, 0.35);\n  color: var(--rui-brand-primary);\n  font-weight: 600;\n}\n.adb-qtab-close {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  border: none;\n  background: transparent;\n  color: inherit;\n  opacity: 0.65;\n  cursor: pointer;\n  padding: 0;\n  font-size: 12px;\n  line-height: 1;\n}\n.adb-qtab-close:hover {\n  background: rgba(15, 23, 42, 0.08);\n  opacity: 1;\n}\n.adb-editor-box {\n  position: relative;\n}\n.adb-autocomplete {\n  position: absolute;\n  left: 10px;\n  right: 10px;\n  top: calc(100% + 4px);\n  z-index: 2147482300;\n  max-height: 210px;\n  overflow-y: auto;\n  padding: 6px;\n  border-radius: 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  box-shadow: 0 14px 36px -10px rgba(15, 23, 42, 0.22);\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n.adb-ac-item {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 6px 10px;\n  border-radius: 8px;\n  cursor: pointer;\n  font-size: 12px;\n}\n.adb-ac-item:hover,\n.adb-ac-item.is-active {\n  background: var(--rui-brand-soft);\n  color: var(--rui-brand-primary);\n}\n.adb-ac-name {\n  font-family: var(--rui-font-mono);\n  font-weight: 600;\n}\n.adb-ac-kind {\n  font-size: 11px;\n  color: var(--rui-text-muted);\n}\n\n/* Schema Diff \u6837\u5F0F */\n.adb-diff-summary {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n}\n.adb-diff-stat {\n  padding: 10px 12px;\n  border-radius: 12px;\n  background: #f8fafc;\n  border: 1px solid var(--rui-border-hairline);\n  text-align: center;\n}\n.adb-diff-stat-val {\n  font-size: 18px;\n  font-weight: 700;\n  color: var(--rui-text-primary);\n}\n.adb-diff-stat-lbl {\n  font-size: 11px;\n  color: var(--rui-text-muted);\n  margin-top: 2px;\n}\n.adb-diff-section {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 360px;\n  overflow-y: auto;\n}\n.adb-diff-item {\n  padding: 10px 12px;\n  border-radius: 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n.adb-diff-line {\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  padding: 3px 8px;\n  border-radius: 6px;\n}\n.adb-diff-line--add {\n  background: rgba(16, 185, 129, 0.12);\n  color: #047857;\n}\n.adb-diff-line--del {\n  background: rgba(239, 68, 68, 0.12);\n  color: #b91c1c;\n}\n.adb-diff-line--chg {\n  background: rgba(245, 158, 11, 0.14);\n  color: #b45309;\n}\n.adb-tunnel-box {\n  grid-column: 1 / -1;\n  padding: 12px;\n  border-radius: 12px;\n  background: #f8fafc;\n  border: 1px solid var(--rui-border-hairline);\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 10px;\n}\n';
 
   // src/panel/api.ts
   function getApiEndpoint() {
@@ -1547,6 +1601,33 @@
   }
 
   // src/panel/state.ts
+  var queryTabSeq = 1;
+  function createQueryTab(title, query = "") {
+    const id = `qtab-${Date.now()}-${queryTabSeq++}`;
+    return {
+      id,
+      title: title || `\u67E5\u8BE2 ${queryTabSeq - 1}`,
+      query,
+      loading: false,
+      result: null,
+      explainResult: null,
+      error: "",
+      viewMode: "table"
+    };
+  }
+  function getActiveQueryTab(state) {
+    let found = state.queryTabs.find((t) => t.id === state.activeQueryTabId);
+    if (!found) {
+      if (state.queryTabs.length === 0) {
+        found = createQueryTab("\u67E5\u8BE2 1", state.queryText || "");
+        state.queryTabs.push(found);
+      } else {
+        found = state.queryTabs[0];
+      }
+      state.activeQueryTabId = found.id;
+    }
+    return found;
+  }
   function loadSavedPref(key, fallback) {
     try {
       const raw = localStorage.getItem(`agy_db:${key}`);
@@ -1563,6 +1644,7 @@
     }
   }
   function createInitialState() {
+    const firstTab = createQueryTab("\u67E5\u8BE2 1", "");
     return {
       isOpen: false,
       sidebarCollapsed: loadSavedPref("sidebarCollapsed", false),
@@ -1584,9 +1666,17 @@
       preview: null,
       previewLoading: false,
       previewError: "",
+      maskOverride: null,
+      stickyFirstCol: loadSavedPref("stickyFirstCol", false),
+      hiddenColsByTable: loadSavedPref("hiddenColsByTable", {}),
+      colWidthsByTable: loadSavedPref("colWidthsByTable", {}),
+      selectedRowIndices: /* @__PURE__ */ new Set(),
       schemaInfo: null,
       schemaLoading: false,
       schemaError: "",
+      schemaColumnsCache: {},
+      queryTabs: [firstTab],
+      activeQueryTabId: firstTab.id,
       queryText: "",
       queryLoading: false,
       queryResult: null,
@@ -1742,14 +1832,16 @@
     return String(val);
   }
   function renderRichDataTable(opts) {
-    const tableCols = opts.columns.map((c) => ({
+    const activeCols = opts.visibleColumns && opts.visibleColumns.length > 0 ? opts.columns.filter((c) => opts.visibleColumns.includes(c.key)) : opts.columns;
+    const displayCols = activeCols.length > 0 ? activeCols : opts.columns;
+    const tableCols = displayCols.map((c) => ({
       key: c.key,
       title: c.pk ? `${c.title} (PK)` : c.title,
       sortable: opts.sortable !== false && c.sortable !== false
     }));
     const normalizedRows = opts.rows.map((r) => {
       const out = {};
-      for (const c of opts.columns) {
+      for (const c of displayCols) {
         const v = r[c.key];
         if (v === null || v === void 0) out[c.key] = null;
         else if (typeof v === "object") out[c.key] = formatCellText(v);
@@ -1765,48 +1857,255 @@
       sortState: opts.onSortChange ? { key: opts.sortBy || "", dir: opts.sortDir || "" } : void 0,
       onSortChange: opts.onSortChange
     });
-    if (opts.onColumnClick) {
-      const ths = tableInst.el.querySelectorAll("thead th");
-      ths.forEach((th, colIdx) => {
-        const col = opts.columns[colIdx];
-        if (!col) return;
+    const theadRow = tableInst.el.querySelector("thead tr");
+    const tbodyRows = Array.from(tableInst.el.querySelectorAll("tbody tr"));
+    const dataThs = Array.from(tableInst.el.querySelectorAll("thead th"));
+    dataThs.forEach((th, colIdx) => {
+      const col = displayCols[colIdx];
+      if (!col) return;
+      const savedW = opts.columnWidths?.[col.key];
+      if (savedW && savedW >= 60) {
+        th.style.width = `${savedW}px`;
+        th.style.minWidth = `${savedW}px`;
+      }
+      if (opts.onColumnClick) {
         const lbl = th.querySelector(".th-label");
-        if (!lbl) return;
-        lbl.dataset.colInsert = "true";
-        lbl.setAttribute("data-tooltip", opts.columnTooltip || "\u70B9\u51FB\u5C06\u8BE5\u5B57\u6BB5\u586B\u5165 WHERE \u6761\u4EF6");
-        lbl.addEventListener("click", (e) => {
+        if (lbl) {
+          lbl.dataset.colInsert = "true";
+          lbl.setAttribute("data-tooltip", opts.columnTooltip || "\u70B9\u51FB\u5C06\u8BE5\u5B57\u6BB5\u586B\u5165 WHERE \u6761\u4EF6");
+          lbl.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            opts.onColumnClick(col.key);
+          });
+        }
+      }
+      if (opts.onColumnResize) {
+        const resizer = document.createElement("span");
+        resizer.className = "adb-col-resizer";
+        resizer.title = "\u62D6\u62FD\u8C03\u6574\u5217\u5BBD";
+        resizer.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
-          opts.onColumnClick(col.key);
         });
-      });
-    }
-    const trs = tableInst.el.querySelectorAll("tbody tr");
-    trs.forEach((tr, rowIdx) => {
+        resizer.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const startX = e.clientX;
+          const startW = Math.max(60, Math.round(th.getBoundingClientRect().width));
+          resizer.classList.add("is-resizing");
+          let lastW = startW;
+          const onMove = (me) => {
+            lastW = Math.max(60, Math.min(720, Math.round(startW + (me.clientX - startX))));
+            th.style.width = `${lastW}px`;
+            th.style.minWidth = `${lastW}px`;
+          };
+          const onUp = () => {
+            resizer.classList.remove("is-resizing");
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+            opts.onColumnResize(col.key, lastW);
+          };
+          window.addEventListener("mousemove", onMove);
+          window.addEventListener("mouseup", onUp);
+        });
+        th.appendChild(resizer);
+      }
+      if (opts.stickyFirstCol && colIdx === 0) {
+        th.classList.add(opts.selectable ? "adb-sticky-col-2" : "adb-sticky-col");
+      }
+    });
+    let clickTimer = null;
+    tbodyRows.forEach((tr, rowIdx) => {
       if (opts.rows.length === 0) return;
       const rawRow = opts.rows[rowIdx];
-      const tds = tr.querySelectorAll("td");
-      opts.columns.forEach((col, colIdx) => {
+      const tds = Array.from(tr.querySelectorAll("td"));
+      displayCols.forEach((col, colIdx) => {
         const td = tds[colIdx];
         if (!td) return;
+        const savedW = opts.columnWidths?.[col.key];
+        if (savedW && savedW >= 60) {
+          td.style.maxWidth = `${savedW}px`;
+        }
+        if (opts.stickyFirstCol && colIdx === 0) {
+          td.classList.add(opts.selectable ? "adb-sticky-col-2" : "adb-sticky-col");
+        }
         const rawVal = rawRow?.[col.key];
-        if (rawVal === null || rawVal === void 0) {
+        const renderCellStatic = (val) => {
           td.innerHTML = "";
-          const chip = document.createElement("span");
-          chip.className = "adb-null-chip";
-          chip.textContent = "NULL";
-          td.appendChild(chip);
+          if (val === null || val === void 0) {
+            const chip = document.createElement("span");
+            chip.className = "adb-null-chip";
+            chip.textContent = "NULL";
+            td.appendChild(chip);
+            td.removeAttribute("data-tooltip");
+          } else {
+            const displayStr = formatCellText(val);
+            td.textContent = displayStr;
+            if (displayStr.length > 48) {
+              td.setAttribute("data-tooltip", displayStr.slice(0, 320) + (displayStr.length > 320 ? "\u2026" : ""));
+            } else {
+              td.removeAttribute("data-tooltip");
+            }
+          }
+        };
+        if (rawVal === null || rawVal === void 0) {
+          renderCellStatic(null);
         } else {
           const displayStr = formatCellText(rawVal);
           if (displayStr.length > 48) {
             td.setAttribute("data-tooltip", displayStr.slice(0, 320) + (displayStr.length > 320 ? "\u2026" : ""));
           }
         }
+        if (opts.editable && opts.onCellSave && rawRow) {
+          td.classList.add("adb-cell-editable");
+          td.addEventListener("dblclick", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (clickTimer !== null) {
+              window.clearTimeout(clickTimer);
+              clickTimer = null;
+            }
+            if (td.querySelector("input.adb-inline-input")) return;
+            const origVal = rawRow[col.key];
+            const origText = origVal === null || origVal === void 0 ? "" : formatCellText(origVal);
+            const inp = document.createElement("input");
+            inp.type = "text";
+            inp.className = "adb-inline-input";
+            inp.value = origText;
+            inp.placeholder = "\u8F93\u5165\u65B0\u503C (\u8F93\u5165 NULL \u7F6E\u7A7A)";
+            td.innerHTML = "";
+            td.appendChild(inp);
+            inp.focus();
+            inp.select();
+            let settled = false;
+            const restore = () => {
+              if (settled) return;
+              settled = true;
+              renderCellStatic(origVal);
+            };
+            const commit = async () => {
+              if (settled) return;
+              const rawNext = inp.value;
+              if (rawNext === origText && origVal !== null && origVal !== void 0) {
+                restore();
+                return;
+              }
+              settled = true;
+              let coerced = rawNext;
+              if (rawNext === "NULL") {
+                coerced = null;
+              } else if (typeof origVal === "number" && rawNext.trim() !== "" && Number.isFinite(Number(rawNext))) {
+                coerced = Number(rawNext);
+              } else if (typeof origVal === "boolean" && (rawNext === "true" || rawNext === "false")) {
+                coerced = rawNext === "true";
+              } else if (origVal !== null && typeof origVal === "object") {
+                try {
+                  coerced = JSON.parse(rawNext);
+                } catch {
+                  coerced = rawNext;
+                }
+              }
+              inp.disabled = true;
+              try {
+                await opts.onCellSave(rawRow, rowIdx, col.key, coerced);
+              } catch (err) {
+                toast.error(err.message || "\u66F4\u65B0\u5931\u8D25");
+                renderCellStatic(origVal);
+              }
+            };
+            inp.addEventListener("click", (ce) => ce.stopPropagation());
+            inp.addEventListener("dblclick", (ce) => ce.stopPropagation());
+            inp.addEventListener("keydown", (ke) => {
+              if (ke.key === "Enter") {
+                ke.preventDefault();
+                void commit();
+              } else if (ke.key === "Escape") {
+                ke.preventDefault();
+                restore();
+              }
+            });
+            inp.addEventListener("blur", () => {
+              if (!settled) restore();
+            });
+          });
+        }
       });
       if (opts.onRowClick && rawRow) {
-        tr.addEventListener("click", () => opts.onRowClick(rawRow, rowIdx));
+        tr.addEventListener("click", (e) => {
+          if (e.target?.closest("input, button, .adb-check-col, .adb-row-actions-col")) return;
+          if (opts.editable) {
+            if (clickTimer !== null) window.clearTimeout(clickTimer);
+            clickTimer = window.setTimeout(() => {
+              clickTimer = null;
+              opts.onRowClick(rawRow, rowIdx);
+            }, 190);
+          } else {
+            opts.onRowClick(rawRow, rowIdx);
+          }
+        });
       }
     });
+    if (opts.selectable && theadRow) {
+      const selected = opts.selectedIndices || /* @__PURE__ */ new Set();
+      const checkTh = document.createElement("th");
+      checkTh.className = opts.stickyFirstCol ? "adb-check-col adb-sticky-col" : "adb-check-col";
+      const allCb = document.createElement("input");
+      allCb.type = "checkbox";
+      allCb.title = "\u5168\u9009\u5F53\u524D\u9875";
+      allCb.checked = opts.rows.length > 0 && selected.size === opts.rows.length;
+      allCb.indeterminate = selected.size > 0 && selected.size < opts.rows.length;
+      allCb.addEventListener("click", (e) => e.stopPropagation());
+      allCb.addEventListener("change", () => {
+        const next = /* @__PURE__ */ new Set();
+        if (allCb.checked) {
+          for (let i = 0; i < opts.rows.length; i++) next.add(i);
+        }
+        opts.onSelectionChange?.(next);
+      });
+      checkTh.appendChild(allCb);
+      theadRow.insertBefore(checkTh, theadRow.firstChild);
+      if (opts.rows.length === 0) {
+        const emptyTd = tableInst.el.querySelector("tbody td[colspan]");
+        if (emptyTd) emptyTd.colSpan = emptyTd.colSpan + 1;
+      } else {
+        tbodyRows.forEach((tr, rowIdx) => {
+          const td = document.createElement("td");
+          td.className = opts.stickyFirstCol ? "adb-check-col adb-sticky-col" : "adb-check-col";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = selected.has(rowIdx);
+          cb.addEventListener("click", (e) => e.stopPropagation());
+          cb.addEventListener("change", () => {
+            const next = new Set(selected);
+            if (cb.checked) next.add(rowIdx);
+            else next.delete(rowIdx);
+            opts.onSelectionChange?.(next);
+          });
+          td.appendChild(cb);
+          tr.insertBefore(td, tr.firstChild);
+        });
+      }
+    }
+    if (opts.rowActions && theadRow) {
+      const actTh = document.createElement("th");
+      actTh.className = "adb-row-actions-col";
+      actTh.textContent = "\u64CD\u4F5C";
+      theadRow.appendChild(actTh);
+      if (opts.rows.length === 0) {
+        const emptyTd = tableInst.el.querySelector("tbody td[colspan]");
+        if (emptyTd) emptyTd.colSpan = emptyTd.colSpan + 1;
+      } else {
+        tbodyRows.forEach((tr, rowIdx) => {
+          const td = document.createElement("td");
+          td.className = "adb-row-actions-col";
+          td.addEventListener("click", (e) => e.stopPropagation());
+          const content = opts.rowActions(opts.rows[rowIdx], rowIdx);
+          if (content) td.appendChild(content);
+          tr.appendChild(td);
+        });
+      }
+    }
     return tableInst.el;
   }
   function createSmartPagination(opts) {
@@ -1859,81 +2158,295 @@
   }
   function openRowDetailDrawer(opts) {
     const wrap = document.createElement("div");
+    wrap.className = "adb-portal-scope";
     wrap.style.display = "flex";
     wrap.style.flexDirection = "column";
     wrap.style.gap = "12px";
-    const jsonStr = JSON.stringify(opts.row, null, 2);
-    const list = document.createElement("div");
-    list.style.display = "flex";
-    list.style.flexDirection = "column";
-    list.style.gap = "8px";
-    const keys = opts.columns.length > 0 ? opts.columns.map((c) => c.key) : Object.keys(opts.row);
-    for (const k of keys) {
-      const val = opts.row[k];
-      const colMeta = opts.columns.find((c) => c.key === k);
-      const card = document.createElement("div");
-      card.style.padding = "10px 12px";
-      card.style.borderRadius = "12px";
-      card.style.background = "#f8fafc";
-      card.style.border = "1px solid var(--rui-border-hairline)";
-      const head = document.createElement("div");
-      head.style.display = "flex";
-      head.style.alignItems = "center";
-      head.style.justifyContent = "space-between";
-      head.style.marginBottom = "6px";
-      const labelWrap = document.createElement("div");
-      labelWrap.style.display = "flex";
-      labelWrap.style.alignItems = "center";
-      labelWrap.style.gap = "6px";
-      const lbl = document.createElement("strong");
-      lbl.style.fontSize = "12.5px";
-      lbl.textContent = k;
-      labelWrap.appendChild(lbl);
-      if (colMeta?.type) {
-        const tp = document.createElement("span");
-        tp.style.fontSize = "11px";
-        tp.style.color = "var(--rui-text-muted)";
-        tp.style.fontFamily = "var(--rui-font-mono)";
-        tp.textContent = colMeta.type;
-        labelWrap.appendChild(tp);
-      }
-      const cpBtn = createButton({
-        label: "\u590D\u5236",
-        variant: "ghost",
-        size: "sm",
-        onClick: () => void copyText(val === null || val === void 0 ? "NULL" : typeof val === "object" ? JSON.stringify(val, null, 2) : String(val), k)
-      });
-      head.append(labelWrap, cpBtn.el);
-      const valBox = document.createElement("pre");
-      valBox.className = "adb-code-pre";
-      valBox.style.background = "#ffffff";
-      valBox.style.maxHeight = "180px";
-      valBox.textContent = val === null || val === void 0 ? "NULL" : typeof val === "object" ? JSON.stringify(val, null, 2) : String(val);
-      if (val === null || val === void 0) {
-        valBox.style.color = "#94a3b8";
-        valBox.style.fontStyle = "italic";
-      }
-      card.append(head, valBox);
-      list.appendChild(card);
-    }
-    wrap.appendChild(list);
     const footer = document.createElement("div");
     footer.style.display = "flex";
     footer.style.gap = "8px";
-    const copyJsonBtn = createButton({
-      label: "\u590D\u5236\u5B8C\u6574 JSON",
-      variant: "primary",
-      size: "sm",
-      icon: "code-2",
-      onClick: () => void copyText(jsonStr, "\u5B8C\u6574 JSON")
-    });
-    footer.appendChild(copyJsonBtn.el);
+    let editMode = false;
+    const maskedSet = new Set(opts.maskedColumns || []);
+    const keys = opts.columns.length > 0 ? opts.columns.map((c) => c.key) : Object.keys(opts.row);
+    const jsonStr = JSON.stringify(opts.row, null, 2);
+    const renderDrawerBody = () => {
+      wrap.innerHTML = "";
+      footer.innerHTML = "";
+      if (!editMode) {
+        const list2 = document.createElement("div");
+        list2.style.display = "flex";
+        list2.style.flexDirection = "column";
+        list2.style.gap = "8px";
+        for (const k of keys) {
+          const val = opts.row[k];
+          const colMeta = opts.columns.find((c) => c.key === k);
+          const card = document.createElement("div");
+          card.style.padding = "10px 12px";
+          card.style.borderRadius = "12px";
+          card.style.background = "#f8fafc";
+          card.style.border = "1px solid var(--rui-border-hairline)";
+          const head = document.createElement("div");
+          head.style.display = "flex";
+          head.style.alignItems = "center";
+          head.style.justifyContent = "space-between";
+          head.style.marginBottom = "6px";
+          const labelWrap = document.createElement("div");
+          labelWrap.style.display = "flex";
+          labelWrap.style.alignItems = "center";
+          labelWrap.style.gap = "6px";
+          const lbl = document.createElement("strong");
+          lbl.style.fontSize = "12.5px";
+          lbl.textContent = k + (colMeta?.pk ? " (PK)" : "");
+          labelWrap.appendChild(lbl);
+          if (colMeta?.type) {
+            const tp = document.createElement("span");
+            tp.style.fontSize = "11px";
+            tp.style.color = "var(--rui-text-muted)";
+            tp.style.fontFamily = "var(--rui-font-mono)";
+            tp.textContent = colMeta.type;
+            labelWrap.appendChild(tp);
+          }
+          const cpBtn = createButton({
+            label: "\u590D\u5236",
+            variant: "ghost",
+            size: "sm",
+            onClick: () => void copyText(val === null || val === void 0 ? "NULL" : typeof val === "object" ? JSON.stringify(val, null, 2) : String(val), k)
+          });
+          head.append(labelWrap, cpBtn.el);
+          const valBox = document.createElement("pre");
+          valBox.className = "adb-code-pre";
+          valBox.style.background = "#ffffff";
+          valBox.style.maxHeight = "180px";
+          valBox.textContent = val === null || val === void 0 ? "NULL" : typeof val === "object" ? JSON.stringify(val, null, 2) : String(val);
+          if (val === null || val === void 0) {
+            valBox.style.color = "#94a3b8";
+            valBox.style.fontStyle = "italic";
+          }
+          card.append(head, valBox);
+          list2.appendChild(card);
+        }
+        wrap.appendChild(list2);
+        footer.appendChild(createButton({
+          label: "\u590D\u5236\u5B8C\u6574 JSON",
+          variant: "secondary",
+          size: "sm",
+          icon: "code-2",
+          onClick: () => void copyText(jsonStr, "\u5B8C\u6574 JSON")
+        }).el);
+        if (opts.editable && opts.onSave) {
+          footer.appendChild(createButton({
+            label: "\u7F16\u8F91\u6B64\u884C",
+            variant: "primary",
+            size: "sm",
+            icon: "pencil",
+            onClick: () => {
+              editMode = true;
+              renderDrawerBody();
+            }
+          }).el);
+        }
+        return;
+      }
+      const statusBox = document.createElement("div");
+      wrap.appendChild(statusBox);
+      if (opts.isMongo) {
+        const clone = { ...opts.row };
+        delete clone._id;
+        let docText = JSON.stringify(clone, null, 2);
+        const hint = document.createElement("div");
+        hint.style.fontSize = "12px";
+        hint.style.color = "var(--rui-text-muted)";
+        hint.textContent = `\u7F16\u8F91\u6587\u6863\u5B57\u6BB5\uFF08_id: ${String(opts.row._id ?? "")} \u4E0D\u53EF\u53D8\uFF09\uFF1A`;
+        const editor = createInput({
+          textarea: true,
+          rows: 14,
+          value: docText,
+          className: "adb-sql-textarea",
+          onInput: (v) => {
+            docText = v;
+          }
+        });
+        wrap.append(hint, editor.el);
+        const cancelBtn2 = createButton({
+          label: "\u53D6\u6D88",
+          variant: "secondary",
+          size: "sm",
+          onClick: () => {
+            editMode = false;
+            renderDrawerBody();
+          }
+        });
+        const saveBtn2 = createButton({
+          label: "\u4FDD\u5B58\u6587\u6863",
+          variant: "primary",
+          size: "sm",
+          icon: "check",
+          onClick: async () => {
+            let parsed;
+            try {
+              parsed = JSON.parse(docText);
+            } catch (e) {
+              statusBox.innerHTML = "";
+              statusBox.appendChild(createAlert({ type: "error", title: "JSON \u683C\u5F0F\u9519\u8BEF", description: e.message }).el);
+              return;
+            }
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              statusBox.innerHTML = "";
+              statusBox.appendChild(createAlert({ type: "error", title: "\u6587\u6863\u5FC5\u987B\u662F JSON \u5BF9\u8C61" }).el);
+              return;
+            }
+            saveBtn2.setLoading(true, "\u4FDD\u5B58\u4E2D...");
+            try {
+              await opts.onSave(parsed);
+              drawer.close();
+            } catch (err) {
+              statusBox.innerHTML = "";
+              statusBox.appendChild(createAlert({ type: "error", title: "\u4FDD\u5B58\u5931\u8D25", description: err.message }).el);
+            } finally {
+              saveBtn2.setLoading(false, "\u4FDD\u5B58\u6587\u6863");
+            }
+          }
+        });
+        footer.append(cancelBtn2.el, saveBtn2.el);
+        return;
+      }
+      if (maskedSet.size > 0) {
+        wrap.appendChild(createAlert({
+          type: "warning",
+          title: "\u5DF2\u8DF3\u8FC7\u8131\u654F\u5B57\u6BB5\u7F16\u8F91",
+          description: `\u5F53\u524D\u5F00\u542F\u4E86\u654F\u611F\u5B57\u6BB5\u8131\u654F\uFF08${[...maskedSet].join(", ")}\uFF09\u3002\u5982\u9700\u4FEE\u6539\u8FD9\u4E9B\u5B57\u6BB5\uFF0C\u8BF7\u5148\u5728\u5DE5\u5177\u680F\u5173\u95ED\u300C\u8131\u654F\u300D\u3002`
+        }).el);
+      }
+      const fieldControllers = [];
+      const list = document.createElement("div");
+      list.style.display = "flex";
+      list.style.flexDirection = "column";
+      list.style.gap = "10px";
+      for (const k of keys) {
+        const origVal = opts.row[k];
+        const colMeta = opts.columns.find((c) => c.key === k);
+        const isMasked = maskedSet.has(k);
+        const card = document.createElement("div");
+        card.style.padding = "10px 12px";
+        card.style.borderRadius = "12px";
+        card.style.background = "#f8fafc";
+        card.style.border = "1px solid var(--rui-border-hairline)";
+        card.style.display = "flex";
+        card.style.flexDirection = "column";
+        card.style.gap = "6px";
+        const head = document.createElement("div");
+        head.style.display = "flex";
+        head.style.alignItems = "center";
+        head.style.justifyContent = "space-between";
+        const lbl = document.createElement("strong");
+        lbl.style.fontSize = "12.5px";
+        lbl.textContent = k + (colMeta?.pk ? " (PK)" : "") + (isMasked ? " \xB7 \u5DF2\u8131\u654F" : "");
+        head.appendChild(lbl);
+        let isNull = origVal === null || origVal === void 0;
+        const origText = isNull ? "" : formatCellText(origVal);
+        let currentText = origText;
+        const nullCb = createCheckbox({
+          checked: isNull,
+          label: "NULL",
+          disabled: isMasked,
+          onChange: (checked) => {
+            isNull = checked;
+          }
+        });
+        head.appendChild(nullCb.el);
+        const isLong = origText.length > 80 || origText.includes("\n");
+        const inp = createInput({
+          textarea: isLong,
+          rows: isLong ? 3 : void 0,
+          value: currentText,
+          disabled: isMasked,
+          placeholder: isMasked ? "\u8131\u654F\u4FDD\u62A4\u4E2D\uFF08\u4E0D\u53EF\u76F4\u63A5\u8986\u76D6\uFF09" : "\u8F93\u5165\u5B57\u6BB5\u503C",
+          onInput: (v) => {
+            currentText = v;
+            if (v !== "" && isNull) {
+              isNull = false;
+              nullCb.setChecked(false);
+            }
+          }
+        });
+        card.append(head, inp.el);
+        list.appendChild(card);
+        if (!isMasked) {
+          fieldControllers.push({
+            key: k,
+            origVal,
+            getVal: () => {
+              if (isNull) {
+                return { changed: origVal !== null && origVal !== void 0, value: null };
+              }
+              if (currentText === origText && origVal !== null && origVal !== void 0) {
+                return { changed: false, value: origVal };
+              }
+              let coerced = currentText;
+              if (typeof origVal === "number" && currentText.trim() !== "" && Number.isFinite(Number(currentText))) {
+                coerced = Number(currentText);
+              } else if (typeof origVal === "boolean" && (currentText === "true" || currentText === "false")) {
+                coerced = currentText === "true";
+              } else if (origVal !== null && typeof origVal === "object") {
+                try {
+                  coerced = JSON.parse(currentText);
+                } catch {
+                  coerced = currentText;
+                }
+              }
+              return { changed: true, value: coerced };
+            }
+          });
+        }
+      }
+      wrap.appendChild(list);
+      const cancelBtn = createButton({
+        label: "\u53D6\u6D88",
+        variant: "secondary",
+        size: "sm",
+        onClick: () => {
+          editMode = false;
+          renderDrawerBody();
+        }
+      });
+      const saveBtn = createButton({
+        label: "\u4FDD\u5B58\u4FEE\u6539",
+        variant: "primary",
+        size: "sm",
+        icon: "check",
+        onClick: async () => {
+          const changes = {};
+          for (const fc of fieldControllers) {
+            const r = fc.getVal();
+            if (r.changed) changes[fc.key] = r.value;
+          }
+          if (Object.keys(changes).length === 0) {
+            toast.info("\u672A\u68C0\u6D4B\u5230\u5B57\u6BB5\u4FEE\u6539");
+            editMode = false;
+            renderDrawerBody();
+            return;
+          }
+          saveBtn.setLoading(true, "\u4FDD\u5B58\u4E2D...");
+          try {
+            await opts.onSave(changes);
+            drawer.close();
+          } catch (err) {
+            statusBox.innerHTML = "";
+            statusBox.appendChild(createAlert({ type: "error", title: "\u66F4\u65B0\u5931\u8D25", description: err.message }).el);
+          } finally {
+            saveBtn.setLoading(false, "\u4FDD\u5B58\u4FEE\u6539");
+          }
+        }
+      });
+      footer.append(cancelBtn.el, saveBtn.el);
+    };
     const drawer = createDrawer({
       title: opts.title,
       placement: "right",
       content: wrap,
       footer
     });
+    renderDrawerBody();
     drawer.open();
   }
 
@@ -1944,6 +2457,18 @@
     let useUriMode = Boolean(editing?.hasUri && !editing?.host);
     let sslEnabled = Boolean(editing?.ssl);
     let readOnlyEnabled = editing ? editing.readOnly !== false : true;
+    let maskSensitiveEnabled = editing ? editing.maskSensitive !== false : true;
+    const origTunnel = editing?.sshTunnel;
+    let sshEnabled = Boolean(origTunnel?.enabled);
+    let sshAgyServer = origTunnel?.agySshServer || "";
+    let sshHost = origTunnel?.host || "";
+    let sshPort = String(origTunnel?.port || 22);
+    let sshUser = origTunnel?.username || "";
+    let sshPassword = "";
+    let sshKeyPath = origTunnel?.privateKeyPath || "";
+    let sshPassphrase = "";
+    let agySshServers = [];
+    let sshServersLoaded = false;
     const formWrap = document.createElement("div");
     formWrap.className = "adb-portal-scope";
     formWrap.style.display = "flex";
@@ -2186,6 +2711,93 @@
           }
         }).el);
         fieldsHost.appendChild(sslRow);
+        const sshRow = document.createElement("div");
+        sshRow.className = "adb-field adb-field--full";
+        sshRow.appendChild(createSwitch({
+          checked: sshEnabled,
+          label: "\u901A\u8FC7 SSH \u96A7\u9053\u8F6C\u53D1\uFF08\u590D\u7528 agy-ssh \u670D\u52A1\u5668\u6216\u81EA\u5B9A\u4E49 SSH \u8DF3\u677F\u673A\uFF09",
+          onChange: (v) => {
+            sshEnabled = v;
+            renderFormFields();
+          }
+        }).el);
+        fieldsHost.appendChild(sshRow);
+        if (sshEnabled) {
+          const tBox = document.createElement("div");
+          tBox.className = "adb-tunnel-box";
+          const srvField = document.createElement("div");
+          srvField.className = "adb-field adb-field--full";
+          const srvLbl = document.createElement("label");
+          srvLbl.textContent = "SSH \u8DF3\u677F\u6765\u6E90";
+          const srvOpts = [
+            { value: "", label: "\u81EA\u5B9A\u4E49 SSH \u8DF3\u677F\u673A\uFF08\u624B\u52A8\u586B\u5199\u4E3B\u673A\u4E0E\u51ED\u636E\uFF09" },
+            ...agySshServers.map((s) => ({
+              value: s.name,
+              label: `[agy-ssh] ${s.name} (${s.user ? `${s.user}@` : ""}${s.hostname}:${s.port})`
+            }))
+          ];
+          const srvSel = createSelect({
+            fullWidth: true,
+            searchable: agySshServers.length > 5,
+            value: sshAgyServer,
+            options: srvOpts,
+            onChange: (val) => {
+              sshAgyServer = val;
+              renderFormFields();
+            }
+          });
+          srvField.append(srvLbl, srvSel.el);
+          tBox.appendChild(srvField);
+          if (sshAgyServer) {
+            const tip = document.createElement("div");
+            tip.className = "adb-field adb-field--full";
+            tip.style.fontSize = "12px";
+            tip.style.color = "var(--rui-text-muted)";
+            tip.textContent = `\u8FDE\u63A5\u65F6\u5C06\u81EA\u52A8\u590D\u7528 ~/.agy-ssh \u4E2D\u300C${sshAgyServer}\u300D\u7684\u670D\u52A1\u5668\u914D\u7F6E\u4E0E\u52A0\u5BC6\u51ED\u636E\uFF0C\u5EFA\u7ACB\u672C\u5730\u968F\u673A\u7AEF\u53E3\u5B89\u5168\u8F6C\u53D1\u3002`;
+            tBox.appendChild(tip);
+          } else {
+            const addSshField = (label, val, placeholder, onInput, inputType = "text", full = false) => {
+              const f = document.createElement("div");
+              f.className = full ? "adb-field adb-field--full" : "adb-field";
+              const l = document.createElement("label");
+              l.textContent = label;
+              const inp = createInput({ value: val, placeholder, type: inputType, onInput });
+              f.append(l, inp.el);
+              tBox.appendChild(f);
+            };
+            addSshField("SSH \u8DF3\u677F\u4E3B\u673A", sshHost, "\u5982 10.0.0.10 \u6216 bastion.example.com", (v) => {
+              sshHost = v;
+            });
+            addSshField("SSH \u7AEF\u53E3", sshPort, "22", (v) => {
+              sshPort = v;
+            });
+            addSshField("SSH \u7528\u6237\u540D", sshUser, "root / ubuntu", (v) => {
+              sshUser = v;
+            });
+            addSshField(
+              origTunnel?.hasPassword ? "SSH \u5BC6\u7801\uFF08\u7559\u7A7A\u4FDD\u6301\u5DF2\u4FDD\u5B58\uFF09" : "SSH \u5BC6\u7801\uFF08\u4E0E\u79C1\u94A5\u4E8C\u9009\u4E00\uFF09",
+              sshPassword,
+              origTunnel?.hasPassword ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\uFF08\u5DF2\u52A0\u5BC6\u4FDD\u5B58\uFF09" : "\u53EF\u9009",
+              (v) => {
+                sshPassword = v;
+              },
+              "password"
+            );
+            addSshField("\u79C1\u94A5\u8DEF\u5F84\uFF08\u53EF\u9009\uFF09", sshKeyPath, "~/.ssh/id_ed25519", (v) => {
+              sshKeyPath = v;
+            });
+            addSshField(
+              origTunnel?.hasPassphrase ? "\u79C1\u94A5\u53E3\u4EE4\uFF08\u7559\u7A7A\u4FDD\u6301\u5DF2\u4FDD\u5B58\uFF09" : "\u79C1\u94A5\u53E3\u4EE4\uFF08\u53EF\u9009\uFF09",
+              sshPassphrase,
+              "\u65E0\u53E3\u4EE4\u53EF\u7559\u7A7A",
+              (v) => {
+                sshPassphrase = v;
+              },
+              "password"
+            );
+          }
+          fieldsHost.appendChild(tBox);
+        }
       }
       const roRow = document.createElement("div");
       roRow.className = "adb-field adb-field--full";
@@ -2197,9 +2809,27 @@
         }
       }).el);
       fieldsHost.appendChild(roRow);
+      const maskRow = document.createElement("div");
+      maskRow.className = "adb-field adb-field--full";
+      maskRow.appendChild(createSwitch({
+        checked: maskSensitiveEnabled,
+        label: "\u654F\u611F\u5217\u81EA\u52A8\u8131\u654F\uFF08\u81EA\u52A8\u906E\u853D password / secret / token / phone / id_card \u7B49\u5217\uFF0C\u4FDD\u62A4\u9690\u79C1\u4E0E AI \u4E0A\u4E0B\u6587\uFF09",
+        onChange: (v) => {
+          maskSensitiveEnabled = v;
+        }
+      }).el);
+      fieldsHost.appendChild(maskRow);
     };
     renderFormFields();
     formWrap.append(statusHost, fieldsHost, scanHost);
+    if (!sshServersLoaded) {
+      sshServersLoaded = true;
+      void apiRequest("GET", "/api/ssh-servers").then((res) => {
+        agySshServers = res.servers || [];
+        if (sshEnabled) renderFormFields();
+      }).catch(() => {
+      });
+    }
     const collectPayload = () => ({
       ...editing ? { id: editing.id } : {},
       name: nameVal.trim(),
@@ -2215,7 +2845,18 @@
       ...useUriMode && uriVal.trim() ? { uri: uriVal.trim() } : {},
       ...!useUriMode && editing?.hasUri ? { clearUri: true } : {},
       ssl: sslEnabled,
-      readOnly: readOnlyEnabled
+      readOnly: readOnlyEnabled,
+      maskSensitive: maskSensitiveEnabled,
+      sshTunnel: driverType === "sqlite" || !sshEnabled ? { enabled: false } : {
+        enabled: true,
+        agySshServer: sshAgyServer.trim(),
+        host: sshHost.trim(),
+        port: Number(sshPort) || 22,
+        username: sshUser.trim(),
+        privateKeyPath: sshKeyPath.trim(),
+        ...sshPassword ? { password: sshPassword } : {},
+        ...sshPassphrase ? { passphrase: sshPassphrase } : {}
+      }
     });
     const footer = document.createElement("div");
     footer.style.display = "flex";
@@ -2402,6 +3043,408 @@
   }
 
   // src/panel/views/dataGrid.ts
+  function extractRowKeys(row, cols, isMongo) {
+    if (isMongo) {
+      return { _id: row._id };
+    }
+    const pkCols = cols.filter((c) => c.pk);
+    if (pkCols.length > 0) {
+      const out = {};
+      for (const c of pkCols) out[c.key] = row[c.key];
+      return out;
+    }
+    const fallback = {};
+    for (const c of cols.slice(0, 12)) {
+      if (c.key in row) fallback[c.key] = row[c.key];
+    }
+    return fallback;
+  }
+  function detectRedisKeyType(state) {
+    const item = state.tables.find((t) => t.name === state.activeTable);
+    if (item?.type && item.type !== "key") return item.type.toLowerCase();
+    const qp = String(state.preview?.queryPreview || "").toUpperCase();
+    if (qp.startsWith("HGETALL")) return "hash";
+    if (qp.startsWith("LRANGE")) return "list";
+    if (qp.startsWith("SMEMBERS")) return "set";
+    if (qp.startsWith("ZRANGE")) return "zset";
+    if (qp.startsWith("XRANGE")) return "stream";
+    return "string";
+  }
+  function openInsertRowModal(opts) {
+    const wrap = document.createElement("div");
+    wrap.className = "adb-portal-scope";
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "12px";
+    const statusHost = document.createElement("div");
+    wrap.appendChild(statusHost);
+    const isMongo = opts.conn.type === "mongodb";
+    let mongoJson = "{\n  \n}";
+    const valuesMap = {};
+    if (isMongo) {
+      const hint = document.createElement("div");
+      hint.style.fontSize = "12px";
+      hint.style.color = "var(--rui-text-muted)";
+      hint.textContent = "\u8F93\u5165\u8981\u63D2\u5165\u7684 JSON \u6587\u6863\uFF08\u4E0D\u586B _id \u5C06\u81EA\u52A8\u751F\u6210 ObjectId\uFF09\uFF1A";
+      const editor = createInput({
+        textarea: true,
+        rows: 10,
+        value: mongoJson,
+        className: "adb-sql-textarea",
+        onInput: (v) => {
+          mongoJson = v;
+        }
+      });
+      wrap.append(hint, editor.el);
+    } else {
+      const grid = document.createElement("div");
+      grid.className = "adb-form-grid";
+      grid.style.maxHeight = "380px";
+      grid.style.overflowY = "auto";
+      for (const col of opts.columns) {
+        valuesMap[col.key] = { raw: "", isNull: false, type: col.type, pk: col.pk };
+        const field = document.createElement("div");
+        field.className = "adb-field";
+        const head = document.createElement("div");
+        head.style.display = "flex";
+        head.style.alignItems = "center";
+        head.style.justifyContent = "space-between";
+        const lbl = document.createElement("label");
+        lbl.textContent = col.pk ? `${col.key} (PK)` : col.key;
+        const nullCb = createCheckbox({
+          checked: false,
+          label: "NULL",
+          onChange: (checked) => {
+            valuesMap[col.key].isNull = checked;
+          }
+        });
+        head.append(lbl, nullCb.el);
+        const inp = createInput({
+          value: "",
+          placeholder: col.pk ? `${col.type || "\u4E3B\u952E"}\uFF08\u7559\u7A7A\u4F7F\u7528\u81EA\u589E/\u9ED8\u8BA4\uFF09` : col.type || "\u7559\u7A7A\u4F7F\u7528\u9ED8\u8BA4",
+          onInput: (v) => {
+            valuesMap[col.key].raw = v;
+            if (v !== "") {
+              valuesMap[col.key].isNull = false;
+              nullCb.setChecked(false);
+            }
+          }
+        });
+        field.append(head, inp.el);
+        grid.appendChild(field);
+      }
+      wrap.appendChild(grid);
+    }
+    const footer = document.createElement("div");
+    footer.style.display = "flex";
+    footer.style.gap = "8px";
+    const cancelBtn = createButton({ label: "\u53D6\u6D88", variant: "secondary", size: "sm", onClick: () => modal.close() });
+    const submitBtn = createButton({
+      label: "\u786E\u8BA4\u65B0\u589E",
+      variant: "primary",
+      size: "sm",
+      icon: "plus",
+      onClick: async () => {
+        let rowPayload = {};
+        if (isMongo) {
+          try {
+            const parsed = JSON.parse(mongoJson);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              throw new Error("\u6587\u6863\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
+            }
+            rowPayload = parsed;
+          } catch (err) {
+            statusHost.innerHTML = "";
+            statusHost.appendChild(createAlert({ type: "error", title: "JSON \u89E3\u6790\u5931\u8D25", description: err.message }).el);
+            return;
+          }
+        } else {
+          for (const [k, info] of Object.entries(valuesMap)) {
+            if (info.isNull) {
+              rowPayload[k] = null;
+            } else if (info.raw !== "") {
+              const tp = String(info.type || "").toLowerCase();
+              if (/(int|num|dec|float|double|real|serial)/.test(tp) && Number.isFinite(Number(info.raw))) {
+                rowPayload[k] = Number(info.raw);
+              } else if (/bool/.test(tp) && (info.raw === "true" || info.raw === "false")) {
+                rowPayload[k] = info.raw === "true";
+              } else {
+                rowPayload[k] = info.raw;
+              }
+            }
+          }
+          if (Object.keys(rowPayload).length === 0) {
+            statusHost.innerHTML = "";
+            statusHost.appendChild(createAlert({ type: "error", title: "\u8BF7\u81F3\u5C11\u586B\u5199\u4E00\u4E2A\u5B57\u6BB5\u503C" }).el);
+            return;
+          }
+        }
+        submitBtn.setLoading(true, "\u5199\u5165\u4E2D...");
+        try {
+          await apiRequest("POST", "/api/db/row/insert", {
+            connection: opts.conn.id,
+            database: opts.database || void 0,
+            table: opts.table,
+            row: rowPayload
+          });
+          toast.success(`\u5DF2\u5411 ${opts.table} \u65B0\u589E 1 \u6761\u8BB0\u5F55`);
+          modal.close();
+          opts.onInserted();
+        } catch (err) {
+          statusHost.innerHTML = "";
+          statusHost.appendChild(createAlert({ type: "error", title: "\u65B0\u589E\u5931\u8D25", description: err.message }).el);
+        } finally {
+          submitBtn.setLoading(false, "\u786E\u8BA4\u65B0\u589E");
+        }
+      }
+    });
+    footer.append(cancelBtn.el, submitBtn.el);
+    const modal = createModal({
+      title: isMongo ? `\u65B0\u589E\u6587\u6863 \xB7 ${opts.table}` : `\u65B0\u589E\u8BB0\u5F55 \xB7 ${opts.table}`,
+      content: wrap,
+      footer,
+      closeOnBackdrop: false
+    });
+    modal.open();
+  }
+  function openRedisSetKeyModal(opts) {
+    let keyVal = opts.presetKey || "";
+    let typeVal = opts.presetType || "string";
+    let fieldVal = opts.presetField || "";
+    let scoreVal = opts.presetScore || "0";
+    let valueVal = opts.presetValue || "";
+    let ttlVal = "";
+    const wrap = document.createElement("div");
+    wrap.className = "adb-portal-scope";
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "12px";
+    const statusHost = document.createElement("div");
+    const fieldsHost = document.createElement("div");
+    fieldsHost.className = "adb-form-grid";
+    wrap.append(statusHost, fieldsHost);
+    const renderFields = () => {
+      fieldsHost.innerHTML = "";
+      const keyField = document.createElement("div");
+      keyField.className = "adb-field";
+      const keyLbl = document.createElement("label");
+      keyLbl.textContent = "Key \u540D\u79F0";
+      const keyInp = createInput({
+        value: keyVal,
+        disabled: Boolean(opts.presetKey),
+        placeholder: "\u5982 user:1001",
+        onInput: (v) => {
+          keyVal = v;
+        }
+      });
+      keyField.append(keyLbl, keyInp.el);
+      const typeField = document.createElement("div");
+      typeField.className = "adb-field";
+      const typeLbl = document.createElement("label");
+      typeLbl.textContent = "\u6570\u636E\u7C7B\u578B";
+      const typeSel = createSelect({
+        fullWidth: true,
+        searchable: false,
+        disabled: Boolean(opts.presetKey),
+        value: typeVal,
+        options: [
+          { value: "string", label: "String" },
+          { value: "hash", label: "Hash (HSET)" },
+          { value: "list", label: "List (RPUSH)" },
+          { value: "set", label: "Set (SADD)" },
+          { value: "zset", label: "ZSet (ZADD)" }
+        ],
+        onChange: (next) => {
+          typeVal = next;
+          renderFields();
+        }
+      });
+      typeField.append(typeLbl, typeSel.el);
+      fieldsHost.append(keyField, typeField);
+      if (typeVal === "hash") {
+        const fDiv = document.createElement("div");
+        fDiv.className = "adb-field adb-field--full";
+        const fLbl = document.createElement("label");
+        fLbl.textContent = "Hash Field\uFF08\u952E\u540D\uFF09";
+        const fInp = createInput({
+          value: fieldVal,
+          placeholder: "\u5982 name / email",
+          onInput: (v) => {
+            fieldVal = v;
+          }
+        });
+        fDiv.append(fLbl, fInp.el);
+        fieldsHost.appendChild(fDiv);
+      }
+      if (typeVal === "zset") {
+        const sDiv = document.createElement("div");
+        sDiv.className = "adb-field adb-field--full";
+        const sLbl = document.createElement("label");
+        sLbl.textContent = "Score\uFF08\u6570\u5B57\u5206\u503C\uFF09";
+        const sInp = createInput({
+          value: scoreVal,
+          placeholder: "0",
+          onInput: (v) => {
+            scoreVal = v;
+          }
+        });
+        sDiv.append(sLbl, sInp.el);
+        fieldsHost.appendChild(sDiv);
+      }
+      const vDiv = document.createElement("div");
+      vDiv.className = "adb-field adb-field--full";
+      const vLbl = document.createElement("label");
+      vLbl.textContent = typeVal === "set" || typeVal === "zset" ? "Member \u503C" : "Value \u5185\u5BB9";
+      const vInp = createInput({
+        textarea: true,
+        rows: 4,
+        value: valueVal,
+        className: "adb-sql-textarea",
+        placeholder: "\u8F93\u5165\u5B57\u7B26\u4E32\u6216 JSON \u503C...",
+        onInput: (v) => {
+          valueVal = v;
+        }
+      });
+      vDiv.append(vLbl, vInp.el);
+      fieldsHost.appendChild(vDiv);
+      if (!opts.presetKey) {
+        const ttlDiv = document.createElement("div");
+        ttlDiv.className = "adb-field adb-field--full";
+        const ttlLbl = document.createElement("label");
+        ttlLbl.textContent = "\u8FC7\u671F\u65F6\u95F4 TTL\uFF08\u79D2\uFF0C\u7559\u7A7A\u6C38\u4E0D\u8FC7\u671F\uFF09";
+        const ttlInp = createInput({
+          value: ttlVal,
+          placeholder: "\u4F8B\u5982 3600\uFF08-1 \u6216\u7559\u7A7A\u8868\u793A\u6C38\u4E0D\u8FC7\u671F\uFF09",
+          onInput: (v) => {
+            ttlVal = v;
+          }
+        });
+        ttlDiv.append(ttlLbl, ttlInp.el);
+        fieldsHost.appendChild(ttlDiv);
+      }
+    };
+    renderFields();
+    const footer = document.createElement("div");
+    footer.style.display = "flex";
+    footer.style.gap = "8px";
+    const cancelBtn = createButton({ label: "\u53D6\u6D88", variant: "secondary", size: "sm", onClick: () => modal.close() });
+    const saveBtn = createButton({
+      label: "\u5199\u5165 Redis",
+      variant: "primary",
+      size: "sm",
+      icon: "check",
+      onClick: async () => {
+        if (!keyVal.trim()) {
+          statusHost.innerHTML = "";
+          statusHost.appendChild(createAlert({ type: "error", title: "\u8BF7\u586B\u5199 Key \u540D\u79F0" }).el);
+          return;
+        }
+        saveBtn.setLoading(true, "\u5199\u5165\u4E2D...");
+        try {
+          await apiRequest("POST", "/api/db/redis/set", {
+            connection: opts.conn.id,
+            database: opts.database || "0",
+            key: keyVal.trim(),
+            type: typeVal,
+            field: typeVal === "hash" ? fieldVal : void 0,
+            score: typeVal === "zset" ? Number(scoreVal) : void 0,
+            value: valueVal,
+            ttl: ttlVal.trim() !== "" ? Number(ttlVal) : void 0
+          });
+          toast.success(`\u5DF2\u66F4\u65B0 Redis Key: ${keyVal.trim()}`);
+          modal.close();
+          opts.onSaved(keyVal.trim());
+        } catch (err) {
+          statusHost.innerHTML = "";
+          statusHost.appendChild(createAlert({ type: "error", title: "\u5199\u5165\u5931\u8D25", description: err.message }).el);
+        } finally {
+          saveBtn.setLoading(false, "\u5199\u5165 Redis");
+        }
+      }
+    });
+    footer.append(cancelBtn.el, saveBtn.el);
+    const modal = createModal({
+      title: opts.presetKey ? `\u7F16\u8F91 Redis Key \xB7 ${opts.presetKey}` : "\u65B0\u589E Redis Key",
+      content: wrap,
+      footer,
+      closeOnBackdrop: false
+    });
+    modal.open();
+  }
+  function openRedisTtlModal(opts) {
+    let ttlVal = "-1";
+    const wrap = document.createElement("div");
+    wrap.className = "adb-portal-scope";
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "10px";
+    const statusHost = document.createElement("div");
+    const inp = createInput({
+      value: ttlVal,
+      placeholder: "\u79D2\u6570\uFF08>0 \u8BBE\u7F6E EXPIRE\uFF0C<=0 \u6267\u884C PERSIST \u6C38\u4E0D\u8FC7\u671F\uFF09",
+      onInput: (v) => {
+        ttlVal = v;
+      }
+    });
+    const presets = document.createElement("div");
+    presets.style.display = "flex";
+    presets.style.gap = "6px";
+    presets.style.flexWrap = "wrap";
+    for (const p of [
+      { label: "60 \u79D2", val: "60" },
+      { label: "10 \u5206\u949F", val: "600" },
+      { label: "1 \u5C0F\u65F6", val: "3600" },
+      { label: "24 \u5C0F\u65F6", val: "86400" },
+      { label: "\u6C38\u4E0D\u8FC7\u671F (-1)", val: "-1" }
+    ]) {
+      presets.appendChild(createButton({
+        label: p.label,
+        variant: "soft",
+        size: "sm",
+        onClick: () => {
+          ttlVal = p.val;
+          inp.setValue(p.val);
+        }
+      }).el);
+    }
+    wrap.append(statusHost, inp.el, presets);
+    const footer = document.createElement("div");
+    footer.style.display = "flex";
+    footer.style.gap = "8px";
+    footer.appendChild(createButton({ label: "\u53D6\u6D88", variant: "secondary", size: "sm", onClick: () => modal.close() }).el);
+    const saveBtn = createButton({
+      label: "\u5E94\u7528 TTL",
+      variant: "primary",
+      size: "sm",
+      icon: "clock",
+      onClick: async () => {
+        saveBtn.setLoading(true, "\u66F4\u65B0\u4E2D...");
+        try {
+          const res = await apiRequest("POST", "/api/db/redis/ttl", {
+            connection: opts.conn.id,
+            database: opts.database || "0",
+            key: opts.key,
+            ttl: Number(ttlVal)
+          });
+          toast.success(res.ttl > 0 ? `\u5DF2\u8BBE\u7F6E ${opts.key} TTL \u4E3A ${res.ttl}s` : `\u5DF2\u5C06 ${opts.key} \u8BBE\u4E3A\u6C38\u4E0D\u8FC7\u671F`);
+          modal.close();
+          opts.onUpdated();
+        } catch (err) {
+          statusHost.innerHTML = "";
+          statusHost.appendChild(createAlert({ type: "error", title: "\u8BBE\u7F6E\u5931\u8D25", description: err.message }).el);
+        } finally {
+          saveBtn.setLoading(false, "\u5E94\u7528 TTL");
+        }
+      }
+    });
+    footer.appendChild(saveBtn.el);
+    const modal = createModal({
+      title: `\u8BBE\u7F6E TTL \xB7 ${opts.key}`,
+      content: wrap,
+      footer
+    });
+    modal.open();
+  }
   function renderDataGridView(container, state, activeConn, actions) {
     container.innerHTML = "";
     if (!state.activeTable && !state.previewError) {
@@ -2414,14 +3457,24 @@
     let whereInputRef = null;
     const rows = state.preview?.rows || [];
     const cols = state.preview?.columns || [];
+    const isReadOnly = activeConn.readOnly !== false;
+    const isRedis = activeConn.type === "redis";
+    const isMongo = activeConn.type === "mongodb";
+    const tableKey = `${activeConn.id}:${state.activeDatabase || "default"}:${state.activeTable}`;
+    const hiddenCols = state.hiddenColsByTable[tableKey] || [];
+    const visibleColumns = cols.map((c) => c.key).filter((k) => !hiddenCols.includes(k));
+    const colWidths = state.colWidthsByTable[tableKey] || {};
+    const effectiveMaskOn = state.maskOverride !== null ? state.maskOverride : activeConn.maskSensitive !== false;
+    const maskedColumns = state.preview?.maskedColumns || [];
+    const redisKeyType = isRedis && state.activeTable !== "*" ? detectRedisKeyType(state) : "";
     if (state.activeTable) {
       const toolbar = document.createElement("div");
       toolbar.className = "adb-toolbar";
       const leftGroup = document.createElement("div");
       leftGroup.className = "adb-toolbar-group";
-      if (activeConn.type === "redis" && state.activeTable !== "*") {
+      if (isRedis && state.activeTable !== "*") {
         leftGroup.appendChild(createButton({
-          label: "\u8FD4\u56DE Keys \u5217\u8868",
+          label: "\u8FD4\u56DE Keys",
           variant: "soft",
           size: "sm",
           icon: "layers",
@@ -2430,12 +3483,12 @@
       }
       const searchInput = createInput({
         value: state.dataSearch,
-        placeholder: activeConn.type === "redis" ? "Key \u6A21\u5F0F\u6216\u503C\u8FC7\u6EE4..." : activeConn.type === "mongodb" ? "\u5168\u6587\u641C\u7D22\u5B57\u7B26\u4E32\u5B57\u6BB5..." : "\u5FEB\u901F\u6A21\u7CCA\u641C\u7D22\u5168\u90E8\u5217...",
+        placeholder: isRedis ? "Key \u6A21\u5F0F\u6216\u503C\u8FC7\u6EE4..." : isMongo ? "\u5168\u6587\u641C\u7D22\u5B57\u7B26\u4E32\u5B57\u6BB5..." : "\u5FEB\u901F\u6A21\u7CCA\u641C\u7D22\u5168\u90E8\u5217...",
         onInput: (v) => {
           state.dataSearch = v;
         }
       });
-      searchInput.el.style.width = "210px";
+      searchInput.el.style.width = "190px";
       searchInput.el.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
           state.page = 1;
@@ -2443,16 +3496,16 @@
         }
       });
       leftGroup.appendChild(searchInput.el);
-      if (activeConn.type !== "redis") {
+      if (!isRedis) {
         const whereInput = createInput({
           value: state.dataWhere,
-          placeholder: activeConn.type === "mongodb" ? 'JSON \u8FC7\u6EE4: {"status":"active"}' : "WHERE \u6761\u4EF6\uFF08\u5982 id > 10\uFF09",
+          placeholder: isMongo ? 'JSON \u8FC7\u6EE4: {"status":"active"}' : "WHERE \u6761\u4EF6\uFF08\u5982 id > 10\uFF09",
           onInput: (v) => {
             state.dataWhere = v;
           }
         });
         whereInputRef = whereInput;
-        whereInput.el.style.width = "230px";
+        whereInput.el.style.width = "210px";
         whereInput.el.style.fontFamily = "var(--rui-font-mono)";
         whereInput.el.style.fontSize = "12px";
         whereInput.el.addEventListener("keydown", (e) => {
@@ -2490,6 +3543,207 @@
       }
       const rightGroup = document.createElement("div");
       rightGroup.className = "adb-toolbar-group";
+      if (isRedis) {
+        if (state.activeTable === "*") {
+          rightGroup.appendChild(createButton({
+            label: "\u65B0\u589E Key",
+            variant: "soft",
+            size: "sm",
+            icon: "plus",
+            disabled: isReadOnly,
+            tooltip: isReadOnly ? "\u53EA\u8BFB\u6A21\u5F0F\u7981\u6B62\u65B0\u589E Key\uFF0C\u8BF7\u7F16\u8F91\u8FDE\u63A5\u5173\u95ED\u300C\u53EA\u8BFB\u4FDD\u62A4\u300D" : "\u65B0\u5EFA Redis Key",
+            onClick: () => openRedisSetKeyModal({
+              conn: activeConn,
+              database: state.activeDatabase || "0",
+              onSaved: () => {
+                actions.reloadTables();
+                actions.reloadPreview();
+              }
+            })
+          }).el);
+        } else {
+          rightGroup.appendChild(createButton({
+            label: redisKeyType === "string" ? "\u7F16\u8F91\u503C" : "\u65B0\u589E/\u7F16\u8F91\u9879",
+            variant: "soft",
+            size: "sm",
+            icon: "pencil",
+            disabled: isReadOnly || redisKeyType === "stream",
+            tooltip: isReadOnly ? "\u53EA\u8BFB\u6A21\u5F0F\u7981\u6B62\u7F16\u8F91\uFF0C\u8BF7\u7F16\u8F91\u8FDE\u63A5\u5173\u95ED\u300C\u53EA\u8BFB\u4FDD\u62A4\u300D" : `\u7F16\u8F91\u5F53\u524D ${redisKeyType.toUpperCase()} Key`,
+            onClick: () => openRedisSetKeyModal({
+              conn: activeConn,
+              database: state.activeDatabase || "0",
+              presetKey: state.activeTable,
+              presetType: redisKeyType,
+              presetValue: redisKeyType === "string" && rows[0] ? typeof rows[0].value === "object" ? JSON.stringify(rows[0].value, null, 2) : String(rows[0].value ?? "") : "",
+              onSaved: () => actions.reloadPreview()
+            })
+          }).el);
+          rightGroup.appendChild(createButton({
+            label: "TTL",
+            variant: "secondary",
+            size: "sm",
+            icon: "clock",
+            disabled: isReadOnly,
+            tooltip: isReadOnly ? "\u53EA\u8BFB\u6A21\u5F0F\u7981\u6B62\u4FEE\u6539 TTL" : "\u8BBE\u7F6E Key \u8FC7\u671F\u65F6\u95F4 (EXPIRE / PERSIST)",
+            onClick: () => openRedisTtlModal({
+              conn: activeConn,
+              database: state.activeDatabase || "0",
+              key: state.activeTable,
+              onUpdated: () => {
+                actions.reloadTables();
+                actions.reloadPreview();
+              }
+            })
+          }).el);
+        }
+      } else {
+        rightGroup.appendChild(createButton({
+          label: "\u65B0\u589E\u884C",
+          variant: "soft",
+          size: "sm",
+          icon: "plus",
+          disabled: isReadOnly || !isMongo && cols.length === 0,
+          tooltip: isReadOnly ? "\u53EA\u8BFB\u6A21\u5F0F\u7981\u6B62\u65B0\u589E\uFF0C\u8BF7\u7F16\u8F91\u8FDE\u63A5\u5173\u95ED\u300C\u53EA\u8BFB\u4FDD\u62A4\u300D" : "\u5411\u5F53\u524D\u8868/\u96C6\u5408\u63D2\u5165\u65B0\u8BB0\u5F55",
+          onClick: () => openInsertRowModal({
+            conn: activeConn,
+            database: state.activeDatabase,
+            table: state.activeTable,
+            columns: cols,
+            onInserted: () => actions.reloadPreview()
+          })
+        }).el);
+        if (!isReadOnly && state.selectedRowIndices.size > 0) {
+          const delTrigger = createButton({
+            label: `\u5220\u9664 (${state.selectedRowIndices.size})`,
+            variant: "danger",
+            size: "sm",
+            icon: "trash-2"
+          });
+          const delPop = createPopconfirm({
+            trigger: delTrigger.el,
+            title: `\u786E\u8BA4\u5220\u9664\u9009\u4E2D\u7684 ${state.selectedRowIndices.size} \u6761\u8BB0\u5F55\uFF1F\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002`,
+            confirmText: "\u786E\u8BA4\u5220\u9664",
+            onConfirm: async () => {
+              const rowsKeys = Array.from(state.selectedRowIndices).map((idx) => rows[idx]).filter(Boolean).map((r) => extractRowKeys(r, cols, isMongo));
+              try {
+                const res = await apiRequest("POST", "/api/db/row/delete", {
+                  connection: activeConn.id,
+                  database: state.activeDatabase || void 0,
+                  table: state.activeTable,
+                  rowsKeys
+                });
+                state.selectedRowIndices.clear();
+                toast.success(`\u5DF2\u5220\u9664 ${res.deletedRows ?? rowsKeys.length} \u6761\u8BB0\u5F55`);
+                actions.reloadPreview();
+              } catch (err) {
+                toast.error(err.message);
+              }
+            }
+          });
+          rightGroup.appendChild(delPop.el);
+        }
+      }
+      rightGroup.appendChild(createButton({
+        label: effectiveMaskOn ? maskedColumns.length > 0 ? `\u8131\u654F(${maskedColumns.length})` : "\u8131\u654F" : "\u539F\u6587",
+        variant: effectiveMaskOn ? "soft" : "ghost",
+        size: "sm",
+        icon: effectiveMaskOn ? "shield-check" : "shield-alert",
+        tooltip: effectiveMaskOn ? "\u654F\u611F\u5B57\u6BB5\u81EA\u52A8\u8131\u654F\u5DF2\u5F00\u542F\uFF08\u70B9\u51FB\u5207\u6362\u4E3A\u663E\u793A\u539F\u6587\uFF09" : "\u8131\u654F\u4FDD\u62A4\u5DF2\u4E34\u65F6\u5173\u95ED\uFF08\u70B9\u51FB\u91CD\u65B0\u5F00\u542F\u8131\u654F\uFF09",
+        onClick: () => {
+          state.maskOverride = !effectiveMaskOn;
+          actions.reloadPreview();
+        }
+      }).el);
+      rightGroup.appendChild(createButton({
+        label: "\u56FA\u5B9A\u9996\u5217",
+        variant: state.stickyFirstCol ? "soft" : "ghost",
+        size: "sm",
+        icon: "layers",
+        tooltip: "\u5DE6\u53F3\u6EDA\u52A8\u65F6\u56FA\u5B9A\u9996\u5217",
+        onClick: () => {
+          state.stickyFirstCol = !state.stickyFirstCol;
+          savePref("stickyFirstCol", state.stickyFirstCol);
+          actions.rerender();
+        }
+      }).el);
+      if (cols.length > 1) {
+        const colBtn = createButton({
+          label: hiddenCols.length > 0 ? `\u5217 (${visibleColumns.length}/${cols.length})` : "\u5217",
+          variant: hiddenCols.length > 0 ? "soft" : "ghost",
+          size: "sm",
+          icon: "sliders-horizontal",
+          tooltip: "\u52FE\u9009\u663E\u793A\u7684\u5217 / \u91CD\u7F6E\u5217\u5BBD",
+          onClick: (e) => {
+            e.stopPropagation();
+            const existing = document.getElementById("__agy_db_col_picker__");
+            if (existing) {
+              existing.remove();
+              return;
+            }
+            const rect = colBtn.el.getBoundingClientRect();
+            const panel = document.createElement("div");
+            panel.id = "__agy_db_col_picker__";
+            panel.className = "adb-col-picker-panel";
+            panel.style.top = `${Math.min(window.innerHeight - 330, rect.bottom + 6)}px`;
+            panel.style.left = `${Math.max(12, Math.min(window.innerWidth - 252, rect.right - 240))}px`;
+            const head = document.createElement("div");
+            head.style.display = "flex";
+            head.style.alignItems = "center";
+            head.style.justifyContent = "space-between";
+            const title = document.createElement("strong");
+            title.style.fontSize = "12px";
+            title.textContent = "\u663E\u793A\u5217\u914D\u7F6E";
+            const resetBtn = createButton({
+              label: "\u5168\u9009/\u91CD\u7F6E",
+              variant: "ghost",
+              size: "sm",
+              onClick: () => {
+                delete state.hiddenColsByTable[tableKey];
+                delete state.colWidthsByTable[tableKey];
+                savePref("hiddenColsByTable", state.hiddenColsByTable);
+                savePref("colWidthsByTable", state.colWidthsByTable);
+                panel.remove();
+                actions.rerender();
+              }
+            });
+            head.append(title, resetBtn.el);
+            const list = document.createElement("div");
+            list.className = "adb-col-picker-list";
+            for (const c of cols) {
+              const cb = createCheckbox({
+                checked: !hiddenCols.includes(c.key),
+                label: c.pk ? `${c.key} (PK)` : c.key,
+                onChange: (checked) => {
+                  const curHidden = new Set(state.hiddenColsByTable[tableKey] || []);
+                  if (checked) curHidden.delete(c.key);
+                  else {
+                    if (cols.length - curHidden.size <= 1) {
+                      toast.warning("\u81F3\u5C11\u4FDD\u7559\u663E\u793A 1 \u5217");
+                      cb.setChecked(true);
+                      return;
+                    }
+                    curHidden.add(c.key);
+                  }
+                  state.hiddenColsByTable[tableKey] = Array.from(curHidden);
+                  savePref("hiddenColsByTable", state.hiddenColsByTable);
+                  actions.rerender();
+                }
+              });
+              list.appendChild(cb.el);
+            }
+            panel.append(head, list);
+            document.body.appendChild(panel);
+            const onDocClick = (ev) => {
+              if (!panel.contains(ev.target) && ev.target !== colBtn.el) {
+                panel.remove();
+                document.removeEventListener("mousedown", onDocClick);
+              }
+            };
+            window.setTimeout(() => document.addEventListener("mousedown", onDocClick), 0);
+          }
+        });
+        rightGroup.appendChild(colBtn.el);
+      }
       const pageSizeSel = createSelect({
         searchable: false,
         value: String(state.pageSize),
@@ -2506,26 +3760,60 @@
           actions.reloadPreview();
         }
       });
-      pageSizeSel.el.style.minWidth = "108px";
+      pageSizeSel.el.style.minWidth = "102px";
       rightGroup.appendChild(pageSizeSel.el);
-      rightGroup.appendChild(createButton({
-        label: "CSV",
+      const exportTrigger = createButton({
+        label: "\u5BFC\u51FA",
         variant: "secondary",
         size: "sm",
         icon: "download",
         disabled: rows.length === 0,
-        tooltip: "\u5BFC\u51FA\u5F53\u524D\u9875\u4E3A CSV",
-        onClick: () => exportRowsAsCsv(`${state.activeTable}.csv`, cols, rows)
-      }).el);
-      rightGroup.appendChild(createButton({
-        label: "JSON",
-        variant: "secondary",
-        size: "sm",
-        icon: "code-2",
-        disabled: rows.length === 0,
-        tooltip: "\u5BFC\u51FA\u5F53\u524D\u9875\u4E3A JSON",
-        onClick: () => exportRowsAsJson(`${state.activeTable}.json`, rows)
-      }).el);
+        tooltip: "\u5BFC\u51FA\u5F53\u524D\u9875\u6216\u6574\u8868\u6570\u636E\uFF08CSV / JSON\uFF09"
+      });
+      const exportDropdown = createDropdown({
+        trigger: exportTrigger.el,
+        items: [
+          { key: "page-csv", label: `\u5BFC\u51FA\u5F53\u524D\u9875 CSV (${rows.length} \u884C)`, icon: "download" },
+          { key: "page-json", label: `\u5BFC\u51FA\u5F53\u524D\u9875 JSON (${rows.length} \u884C)`, icon: "code-2" },
+          { key: "full-csv", label: "\u5BFC\u51FA\u5168\u8868 CSV (\u6700\u591A 5 \u4E07\u884C)", icon: "cloud-download", divided: true },
+          { key: "full-json", label: "\u5BFC\u51FA\u5168\u8868 JSON (\u6700\u591A 5 \u4E07\u884C)", icon: "file-up" }
+        ],
+        onSelect: async (key) => {
+          if (key === "page-csv") {
+            exportRowsAsCsv(`${state.activeTable}.csv`, cols, rows);
+          } else if (key === "page-json") {
+            exportRowsAsJson(`${state.activeTable}.json`, rows);
+          } else if (key === "full-csv" || key === "full-json") {
+            const fmt = key === "full-csv" ? "csv" : "json";
+            toast.info(`\u6B63\u5728\u540E\u53F0\u5206\u6279\u5BFC\u51FA\u5168\u8868 (${fmt.toUpperCase()})...`);
+            try {
+              const res = await apiRequest("POST", "/api/db/export", {
+                connection: activeConn.id,
+                database: state.activeDatabase || void 0,
+                table: state.activeTable,
+                format: fmt,
+                maxRows: 5e4,
+                sortBy: state.sortBy,
+                sortDir: state.sortDir,
+                search: state.dataSearch,
+                where: state.dataWhere,
+                maskSensitive: effectiveMaskOn
+              });
+              downloadBlob(
+                res.filename,
+                res.content,
+                fmt === "csv" ? "text/csv;charset=utf-8" : "application/json;charset=utf-8"
+              );
+              toast.success(
+                `\u5DF2\u5BFC\u51FA ${res.rowCount} \u6761\u5168\u8868\u6570\u636E (${fmt.toUpperCase()})${res.truncated ? " \xB7 \u5DF2\u8FBE 5 \u4E07\u884C\u4E0A\u9650" : ""}`
+              );
+            } catch (err) {
+              toast.error(`\u5168\u8868\u5BFC\u51FA\u5931\u8D25: ${err.message}`);
+            }
+          }
+        }
+      });
+      rightGroup.appendChild(exportDropdown.el);
       rightGroup.appendChild(createButton({
         label: "",
         variant: "ghost",
@@ -2566,30 +3854,121 @@
     }
     const scrollArea = document.createElement("div");
     scrollArea.className = "adb-grid-scroll";
+    const canInlineEditRow = !isReadOnly && (!isRedis || state.activeTable !== "*" && (redisKeyType === "string" || redisKeyType === "hash"));
     if (!state.preview || cols.length === 0) {
       scrollArea.appendChild(createEmpty({
         icon: "inbox",
         description: "\u5F53\u524D\u7ED3\u679C\u96C6\u4E3A\u7A7A"
       }).el);
     } else {
+      const canDeleteRedisSubItem = !isReadOnly && isRedis && state.activeTable !== "*" && ["hash", "set", "zset", "list"].includes(redisKeyType);
       const tableEl = renderRichDataTable({
         columns: cols,
         rows,
+        visibleColumns,
+        columnWidths: colWidths,
+        onColumnResize: (colKey, widthPx) => {
+          if (!state.colWidthsByTable[tableKey]) state.colWidthsByTable[tableKey] = {};
+          state.colWidthsByTable[tableKey][colKey] = widthPx;
+          savePref("colWidthsByTable", state.colWidthsByTable);
+        },
+        stickyFirstCol: state.stickyFirstCol,
+        selectable: !isReadOnly && !isRedis,
+        selectedIndices: state.selectedRowIndices,
+        onSelectionChange: (next) => {
+          state.selectedRowIndices = next;
+          actions.rerender();
+        },
+        editable: canInlineEditRow,
+        onCellSave: async (row, _rowIdx, colKey, nextVal) => {
+          if (effectiveMaskOn && maskedColumns.includes(colKey)) {
+            throw new Error(`\u5217 "${colKey}" \u5F53\u524D\u5904\u4E8E\u8131\u654F\u4FDD\u62A4\uFF0C\u8BF7\u5148\u5173\u95ED\u5DE5\u5177\u680F\u300C\u8131\u654F\u300D\u518D\u4FEE\u6539`);
+          }
+          if (isRedis) {
+            if (redisKeyType === "string" && colKey === "value") {
+              await apiRequest("POST", "/api/db/redis/set", {
+                connection: activeConn.id,
+                database: state.activeDatabase || "0",
+                key: state.activeTable,
+                type: "string",
+                value: nextVal
+              });
+              toast.success("\u5DF2\u66F4\u65B0 Redis String \u503C");
+              actions.reloadPreview();
+              return;
+            }
+            if (redisKeyType === "hash" && colKey === "value") {
+              await apiRequest("POST", "/api/db/redis/set", {
+                connection: activeConn.id,
+                database: state.activeDatabase || "0",
+                key: state.activeTable,
+                type: "hash",
+                field: String(row.field ?? ""),
+                value: nextVal
+              });
+              toast.success(`\u5DF2\u66F4\u65B0 Hash \u5B57\u6BB5 ${String(row.field ?? "")}`);
+              actions.reloadPreview();
+              return;
+            }
+            throw new Error("\u8BF7\u53CC\u51FB Value \u5217\u8FDB\u884C\u884C\u5185\u7F16\u8F91");
+          }
+          const keyValues = extractRowKeys(row, cols, isMongo);
+          await apiRequest("POST", "/api/db/row/update", {
+            connection: activeConn.id,
+            database: state.activeDatabase || void 0,
+            table: state.activeTable,
+            keyValues,
+            changes: { [colKey]: nextVal }
+          });
+          toast.success(`\u5DF2\u66F4\u65B0\u5B57\u6BB5 ${colKey}`);
+          actions.reloadPreview();
+        },
+        rowActions: canDeleteRedisSubItem ? (row) => {
+          const trigger = createButton({
+            label: "",
+            variant: "ghost",
+            size: "sm",
+            icon: "trash-2",
+            tooltip: "\u5220\u9664\u6B64\u9879"
+          });
+          const pop = createPopconfirm({
+            trigger: trigger.el,
+            title: "\u786E\u8BA4\u4ECE\u8BE5 Redis Key \u4E2D\u79FB\u9664\u6B64\u9879\uFF1F",
+            confirmText: "\u79FB\u9664",
+            onConfirm: async () => {
+              try {
+                await apiRequest("POST", "/api/db/redis/remove-field", {
+                  connection: activeConn.id,
+                  database: state.activeDatabase || "0",
+                  key: state.activeTable,
+                  type: redisKeyType,
+                  field: redisKeyType === "hash" ? row.field : void 0,
+                  member: redisKeyType === "list" ? row.value : row.member
+                });
+                toast.success("\u5DF2\u79FB\u9664\u8BE5\u5B50\u9879");
+                actions.reloadPreview();
+              } catch (err) {
+                toast.error(err.message);
+              }
+            }
+          });
+          return pop.el;
+        } : void 0,
         sortBy: state.sortBy,
         sortDir: state.sortDir,
-        sortable: activeConn.type !== "redis",
+        sortable: !isRedis,
         onSortChange: (next) => {
           state.sortBy = next.key;
           state.sortDir = next.dir;
           state.page = 1;
           actions.reloadPreview();
         },
-        columnTooltip: activeConn.type === "mongodb" ? "\u70B9\u51FB\u5C06\u8BE5\u5B57\u6BB5\u586B\u5165 JSON \u8FC7\u6EE4\uFF08\u70B9\u51FB\u53F3\u4FA7\u7BAD\u5934\u6392\u5E8F\uFF09" : "\u70B9\u51FB\u5C06\u8BE5\u5B57\u6BB5\u586B\u5165 WHERE \u6761\u4EF6\uFF08\u70B9\u51FB\u53F3\u4FA7\u7BAD\u5934\u6392\u5E8F\uFF09",
-        onColumnClick: activeConn.type === "redis" ? void 0 : (colKey) => {
+        columnTooltip: isMongo ? "\u70B9\u51FB\u5C06\u8BE5\u5B57\u6BB5\u586B\u5165 JSON \u8FC7\u6EE4\uFF08\u70B9\u51FB\u53F3\u4FA7\u7BAD\u5934\u6392\u5E8F\uFF09" : "\u70B9\u51FB\u5C06\u8BE5\u5B57\u6BB5\u586B\u5165 WHERE \u6761\u4EF6\uFF08\u70B9\u51FB\u53F3\u4FA7\u7BAD\u5934\u6392\u5E8F\uFF09",
+        onColumnClick: isRedis ? void 0 : (colKey) => {
           if (!whereInputRef) return;
           const cur = whereInputRef.getValue();
           let nextVal = "";
-          if (activeConn.type === "mongodb") {
+          if (isMongo) {
             const trimmed = cur.trim();
             if (!trimmed) {
               nextVal = `{"${colKey}": ""}`;
@@ -2615,19 +3994,34 @@
           whereInputRef.setValue(nextVal);
           whereInputRef.el.focus();
           if (whereInputRef.el instanceof HTMLInputElement) {
-            const pos = activeConn.type === "mongodb" && nextVal.endsWith('""}') ? nextVal.length - 2 : nextVal.length;
+            const pos = isMongo && nextVal.endsWith('""}') ? nextVal.length - 2 : nextVal.length;
             whereInputRef.el.setSelectionRange(pos, pos);
           }
         },
         onRowClick: (row, idx) => {
-          if (activeConn.type === "redis" && state.activeTable === "*" && typeof row.key === "string") {
+          if (isRedis && state.activeTable === "*" && typeof row.key === "string") {
             actions.selectTable(row.key);
             return;
           }
           openRowDetailDrawer({
             title: `${state.activeTable} \xB7 \u7B2C ${(state.page - 1) * state.pageSize + idx + 1} \u6761\u8BE6\u60C5`,
             row,
-            columns: cols
+            columns: cols,
+            editable: !isReadOnly && !isRedis,
+            isMongo,
+            maskedColumns: effectiveMaskOn ? maskedColumns : [],
+            onSave: async (changes) => {
+              const keyValues = extractRowKeys(row, cols, isMongo);
+              await apiRequest("POST", "/api/db/row/update", {
+                connection: activeConn.id,
+                database: state.activeDatabase || void 0,
+                table: state.activeTable,
+                keyValues,
+                changes
+              });
+              toast.success("\u5DF2\u4FDD\u5B58\u884C\u4FEE\u6539");
+              actions.reloadPreview();
+            }
           });
         }
       });
@@ -2640,12 +4034,25 @@
       const metaLeft = document.createElement("div");
       metaLeft.style.display = "flex";
       metaLeft.style.alignItems = "center";
-      metaLeft.style.gap = "10px";
+      metaLeft.style.gap = "8px";
+      metaLeft.style.flexWrap = "wrap";
       const timing = document.createElement("span");
       timing.style.fontSize = "12px";
       timing.style.color = "var(--rui-text-muted)";
       timing.textContent = `\u8017\u65F6 ${state.preview.executionMs ?? 0} ms`;
       metaLeft.appendChild(timing);
+      if (canInlineEditRow) {
+        metaLeft.appendChild(createBadge({
+          label: "\u53CC\u51FB\u5355\u5143\u683C\u53EF\u76F4\u63A5\u7F16\u8F91",
+          variant: "neutral"
+        }).el);
+      }
+      if (effectiveMaskOn && maskedColumns.length > 0) {
+        metaLeft.appendChild(createBadge({
+          label: `\u5DF2\u8131\u654F: ${maskedColumns.join(", ")}`,
+          variant: "warning"
+        }).el);
+      }
       if (state.preview.queryPreview) {
         const qPrev = document.createElement("span");
         qPrev.className = "adb-query-preview";
@@ -2659,6 +4066,7 @@
         total: state.preview.total,
         onChange: (nextPage) => {
           state.page = nextPage;
+          state.selectedRowIndices.clear();
           actions.reloadPreview();
         }
       });
@@ -2792,20 +4200,236 @@
   }
 
   // src/panel/views/queryConsole.ts
+  var SQL_KEYWORDS = [
+    "SELECT",
+    "FROM",
+    "WHERE",
+    "AND",
+    "OR",
+    "NOT",
+    "IN",
+    "IS NULL",
+    "IS NOT NULL",
+    "ORDER BY",
+    "GROUP BY",
+    "HAVING",
+    "LIMIT",
+    "OFFSET",
+    "INNER JOIN",
+    "LEFT JOIN",
+    "RIGHT JOIN",
+    "ON",
+    "AS",
+    "DISTINCT",
+    "COUNT(*)",
+    "SUM(",
+    "AVG(",
+    "MIN(",
+    "MAX(",
+    "INSERT INTO",
+    "VALUES",
+    "UPDATE",
+    "SET",
+    "DELETE FROM",
+    "LIKE",
+    "BETWEEN",
+    "CASE WHEN"
+  ];
+  var REDIS_COMMANDS = [
+    "GET",
+    "SET",
+    "MGET",
+    "DEL",
+    "EXISTS",
+    "TTL",
+    "PTTL",
+    "EXPIRE",
+    "PERSIST",
+    "TYPE",
+    "HGET",
+    "HGETALL",
+    "HSET",
+    "HDEL",
+    "HLEN",
+    "LRANGE",
+    "LLEN",
+    "RPUSH",
+    "LPUSH",
+    "SMEMBERS",
+    "SCARD",
+    "SADD",
+    "SREM",
+    "ZRANGE",
+    "ZCARD",
+    "ZADD",
+    "ZREM",
+    "SCAN",
+    "INFO",
+    "DBSIZE"
+  ];
+  function formatQueryText(raw, type) {
+    const src = String(raw || "").trim();
+    if (!src) return "";
+    if (type === "mongodb") {
+      try {
+        return JSON.stringify(JSON.parse(src), null, 2);
+      } catch {
+        return src;
+      }
+    }
+    if (type === "redis") {
+      return src.replace(/\s+/g, " ").trim();
+    }
+    const literals = [];
+    const placeholder = (i) => `__LIT_${i}__`;
+    let work = src.replace(/'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`/g, (m) => {
+      const idx = literals.length;
+      literals.push(m);
+      return placeholder(idx);
+    });
+    work = work.replace(/\s+/g, " ").trim();
+    const clausePatterns = [
+      [/\b(select)\b/gi, "SELECT"],
+      [/\b(distinct)\b/gi, "DISTINCT"],
+      [/\b(from)\b/gi, "\nFROM"],
+      [/\b(inner\s+join)\b/gi, "\nINNER JOIN"],
+      [/\b(left\s+(?:outer\s+)?join)\b/gi, "\nLEFT JOIN"],
+      [/\b(right\s+(?:outer\s+)?join)\b/gi, "\nRIGHT JOIN"],
+      [/\b(full\s+(?:outer\s+)?join)\b/gi, "\nFULL JOIN"],
+      [/\b(cross\s+join)\b/gi, "\nCROSS JOIN"],
+      [/(?<!INNER |LEFT |RIGHT |FULL |CROSS )\b(join)\b/gi, "\nJOIN"],
+      [/\b(where)\b/gi, "\nWHERE"],
+      [/\b(group\s+by)\b/gi, "\nGROUP BY"],
+      [/\b(having)\b/gi, "\nHAVING"],
+      [/\b(order\s+by)\b/gi, "\nORDER BY"],
+      [/\b(limit)\b/gi, "\nLIMIT"],
+      [/\b(offset)\b/gi, "\nOFFSET"],
+      [/\b(union\s+all|union)\b/gi, (m) => `
+${m.toUpperCase()}
+`],
+      [/\b(insert\s+into)\b/gi, "INSERT INTO"],
+      [/\b(values)\b/gi, "\nVALUES"],
+      [/\b(update)\b/gi, "UPDATE"],
+      [/\b(set)\b/gi, "\nSET"],
+      [/\b(delete\s+from)\b/gi, "DELETE FROM"],
+      [/\b(and)\b/gi, "\n  AND"],
+      [/\b(or)\b/gi, "\n  OR"],
+      [/\b(on|as|in|not|null|is|like|between|desc|asc|case|when|then|else|end)\b/gi, (m) => m.toUpperCase()]
+    ];
+    for (const [re, rep] of clausePatterns) {
+      work = typeof rep === "function" ? work.replace(re, rep) : work.replace(re, rep);
+    }
+    work = work.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim();
+    work = work.replace(/__LIT_(\d+)__/g, (_, n) => literals[Number(n)] ?? "");
+    return work;
+  }
+  function computeSuggestions(text, caret, state, activeConn) {
+    const before = text.slice(0, caret);
+    if (activeConn.type === "mongodb") return null;
+    if (activeConn.type === "redis") {
+      const m = before.match(/(?:^|\s)([A-Za-z0-9:_-]+)$/);
+      if (!m) return null;
+      const prefix2 = m[1];
+      const replaceStart2 = caret - prefix2.length;
+      const isFirstWord = before.trim().length === prefix2.length;
+      const items2 = [];
+      if (isFirstWord) {
+        for (const cmd of REDIS_COMMANDS) {
+          if (cmd.toLowerCase().startsWith(prefix2.toLowerCase())) {
+            items2.push({ label: cmd, insert: cmd + " ", kind: "Redis \u547D\u4EE4" });
+          }
+        }
+      } else {
+        for (const t of state.tables) {
+          if (t.name !== "*" && t.name.toLowerCase().includes(prefix2.toLowerCase())) {
+            items2.push({ label: t.name, insert: t.name, kind: `Key (${t.type})` });
+          }
+        }
+      }
+      return items2.length > 0 ? { replaceStart: replaceStart2, items: items2.slice(0, 12) } : null;
+    }
+    const dotMatch = before.match(/([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z0-9_]*)$/);
+    const cacheKey = `${activeConn.id}:${state.activeDatabase || "default"}`;
+    const colMap = state.schemaColumnsCache[cacheKey] || {};
+    if (dotMatch) {
+      const tblName = dotMatch[1];
+      const colPrefix = dotMatch[2].toLowerCase();
+      const replaceStart2 = caret - dotMatch[2].length;
+      const exactCols = colMap[tblName] || Object.entries(colMap).find(([k]) => k.toLowerCase() === tblName.toLowerCase())?.[1] || [];
+      const items2 = exactCols.filter((c) => !colPrefix || c.toLowerCase().startsWith(colPrefix)).map((c) => ({ label: c, insert: c, kind: `${tblName} \u5B57\u6BB5` }));
+      return items2.length > 0 ? { replaceStart: replaceStart2, items: items2.slice(0, 14) } : null;
+    }
+    const wordMatch = before.match(/([A-Za-z_][A-Za-z0-9_]*)$/);
+    if (!wordMatch) return null;
+    const prefix = wordMatch[1];
+    const lowerPrefix = prefix.toLowerCase();
+    const replaceStart = caret - prefix.length;
+    const beforeWord = before.slice(0, replaceStart).trimEnd();
+    const expectTable = /\b(FROM|JOIN|UPDATE|INTO|TABLE|DESCRIBE)$/i.test(beforeWord);
+    const mentionedTables = /* @__PURE__ */ new Set();
+    const refMatches = text.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+[`"]?([A-Za-z0-9_.]+)[`"]?/gi);
+    for (const rm of refMatches) {
+      if (rm[1]) mentionedTables.add(rm[1]);
+    }
+    if (state.activeTable && state.activeTable !== "*") {
+      mentionedTables.add(state.activeTable);
+    }
+    const items = [];
+    const seen = /* @__PURE__ */ new Set();
+    const push = (label, insert, kind) => {
+      const k = `${kind}:${label}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      items.push({ label, insert, kind });
+    };
+    if (expectTable) {
+      for (const t of state.tables) {
+        if (t.name.toLowerCase().includes(lowerPrefix)) {
+          push(t.name, t.name, t.type || "\u8868");
+        }
+      }
+    } else {
+      for (const tbl of mentionedTables) {
+        const cols = colMap[tbl] || [];
+        for (const c of cols) {
+          if (c.toLowerCase().startsWith(lowerPrefix)) {
+            push(c, c, `${tbl} \u5B57\u6BB5`);
+          }
+        }
+      }
+      for (const t of state.tables) {
+        if (t.name.toLowerCase().startsWith(lowerPrefix)) {
+          push(t.name, t.name, t.type || "\u8868");
+        }
+      }
+      for (const kw of SQL_KEYWORDS) {
+        if (kw.toLowerCase().startsWith(lowerPrefix)) {
+          push(kw, kw, "SQL \u5173\u952E\u5B57");
+        }
+      }
+    }
+    return items.length > 0 ? { replaceStart, items: items.slice(0, 12) } : null;
+  }
   function renderQueryConsoleView(container, state, activeConn, actions) {
     container.innerHTML = "";
     const meta = DRIVER_META[activeConn.type];
-    if (!state.queryText) {
-      state.queryText = meta.snippets[0]?.query || "";
+    const tab = getActiveQueryTab(state);
+    if (!tab.query && state.queryText) {
+      tab.query = state.queryText;
+    } else if (!tab.query) {
+      tab.query = meta.snippets[0]?.query || "";
     }
+    state.queryText = tab.query;
+    const effectiveMaskOn = state.maskOverride !== null ? state.maskOverride : activeConn.maskSensitive !== false;
     const runQuery = async (allowWrite = false) => {
-      const q = state.queryText.trim();
+      const q = tab.query.trim();
       if (!q) {
         toast.warning("\u8BF7\u8F93\u5165\u67E5\u8BE2\u8BED\u53E5");
         return;
       }
-      state.queryLoading = true;
-      state.queryError = "";
+      tab.loading = true;
+      tab.error = "";
+      tab.explainResult = null;
       actions.rerender();
       try {
         const res2 = await apiRequest("POST", "/api/db/query", {
@@ -2814,10 +4438,11 @@
           query: q,
           allowWrite,
           limit: 500,
-          source: "ui"
+          source: "ui",
+          maskSensitive: effectiveMaskOn
         });
         if (res2.needsConfirmation) {
-          state.queryLoading = false;
+          tab.loading = false;
           actions.rerender();
           openWriteConfirmModal({
             summary: res2.summary || "\u53D7\u63A7\u5199\u5165\u786E\u8BA4",
@@ -2829,42 +4454,247 @@
           return;
         }
         if (!res2.ok) {
-          state.queryError = res2.error || "\u6267\u884C\u5931\u8D25";
-          state.queryResult = null;
+          tab.error = res2.error || "\u6267\u884C\u5931\u8D25";
+          tab.result = null;
         } else {
-          state.queryResult = res2;
-          state.queryError = "";
+          tab.result = res2;
+          tab.error = "";
           toast.success(`\u6267\u884C\u6210\u529F \xB7 ${res2.rowCount ?? 0} \u884C (${res2.executionMs ?? 0} ms)`);
         }
         void actions.refreshHistory();
       } catch (err) {
-        state.queryError = err.message;
-        state.queryResult = null;
+        tab.error = err.message;
+        tab.result = null;
       } finally {
-        state.queryLoading = false;
+        tab.loading = false;
         actions.rerender();
       }
     };
+    const runExplain = async () => {
+      const q = tab.query.trim();
+      if (!q) {
+        toast.warning("\u8BF7\u5148\u8F93\u5165\u8981\u5206\u6790\u7684\u67E5\u8BE2\u8BED\u53E5");
+        return;
+      }
+      tab.loading = true;
+      tab.error = "";
+      actions.rerender();
+      try {
+        const res2 = await apiRequest("POST", "/api/db/explain", {
+          connection: activeConn.id,
+          database: state.activeDatabase || void 0,
+          query: q
+        });
+        if (!res2.ok) {
+          tab.error = res2.error || "\u6267\u884C\u8BA1\u5212\u5206\u6790\u5931\u8D25";
+          tab.explainResult = null;
+        } else {
+          tab.explainResult = res2;
+          tab.error = "";
+          if (res2.warnings && res2.warnings.length > 0) {
+            toast.warning(`\u6267\u884C\u8BA1\u5212\u53D1\u73B0 ${res2.warnings.length} \u9879\u6027\u80FD\u544A\u8B66`);
+          } else {
+            toast.success(`\u6267\u884C\u8BA1\u5212\u751F\u6210\u6210\u529F (${res2.executionMs ?? 0} ms)`);
+          }
+        }
+      } catch (err) {
+        tab.error = err.message;
+        tab.explainResult = null;
+      } finally {
+        tab.loading = false;
+        actions.rerender();
+      }
+    };
+    const qtabsBar = document.createElement("div");
+    qtabsBar.className = "adb-qtabs";
+    for (const t of state.queryTabs) {
+      const pill = document.createElement("div");
+      pill.className = t.id === tab.id ? "adb-qtab is-active" : "adb-qtab";
+      const lbl = document.createElement("span");
+      lbl.textContent = t.title;
+      lbl.title = "\u53CC\u51FB\u91CD\u547D\u540D\u6807\u7B7E";
+      lbl.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.value = t.title;
+        inp.style.width = "88px";
+        inp.style.border = "1px solid var(--rui-brand-primary)";
+        inp.style.borderRadius = "5px";
+        inp.style.fontSize = "12px";
+        inp.style.padding = "1px 4px";
+        lbl.replaceWith(inp);
+        inp.focus();
+        inp.select();
+        const done = () => {
+          const nextTitle = inp.value.trim();
+          if (nextTitle) t.title = nextTitle;
+          actions.rerender();
+        };
+        inp.addEventListener("keydown", (ke) => {
+          if (ke.key === "Enter") done();
+          else if (ke.key === "Escape") actions.rerender();
+        });
+        inp.addEventListener("blur", done);
+      });
+      pill.appendChild(lbl);
+      if (state.queryTabs.length > 1) {
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "adb-qtab-close";
+        closeBtn.textContent = "\xD7";
+        closeBtn.title = "\u5173\u95ED\u67E5\u8BE2\u6807\u7B7E";
+        closeBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const idx = state.queryTabs.findIndex((item) => item.id === t.id);
+          state.queryTabs = state.queryTabs.filter((item) => item.id !== t.id);
+          if (state.activeQueryTabId === t.id) {
+            const fallback = state.queryTabs[Math.max(0, idx - 1)] || state.queryTabs[0];
+            state.activeQueryTabId = fallback.id;
+            state.queryText = fallback.query;
+          }
+          actions.rerender();
+        });
+        pill.appendChild(closeBtn);
+      }
+      pill.addEventListener("click", () => {
+        if (state.activeQueryTabId !== t.id) {
+          state.activeQueryTabId = t.id;
+          state.queryText = t.query;
+          actions.rerender();
+        }
+      });
+      qtabsBar.appendChild(pill);
+    }
+    qtabsBar.appendChild(createButton({
+      label: "\u65B0\u5EFA\u67E5\u8BE2",
+      variant: "ghost",
+      size: "sm",
+      icon: "plus",
+      onClick: () => {
+        const next = createQueryTab(`\u67E5\u8BE2 ${state.queryTabs.length + 1}`, "");
+        state.queryTabs.push(next);
+        state.activeQueryTabId = next.id;
+        state.queryText = "";
+        actions.rerender();
+      }
+    }).el);
     const editorWrap = document.createElement("div");
     editorWrap.className = "adb-console-editor";
+    editorWrap.appendChild(qtabsBar);
+    const editorBox = document.createElement("div");
+    editorBox.className = "adb-editor-box";
     const textarea = createInput({
       textarea: true,
       rows: 5,
-      value: state.queryText,
-      placeholder: meta.placeholder,
+      value: tab.query,
+      placeholder: `${meta.placeholder}\uFF08\u8F93\u5165\u8868/\u5217\u540D\u53EF\u81EA\u52A8\u8865\u5168\uFF0CCtrl+Space \u624B\u52A8\u89E6\u53D1\uFF0CCtrl+Enter \u6267\u884C\uFF09`,
       className: "adb-sql-textarea",
       onInput: (v) => {
+        tab.query = v;
         state.queryText = v;
       }
     });
+    const acPopup = document.createElement("div");
+    acPopup.className = "adb-autocomplete";
+    acPopup.style.display = "none";
+    let acState = null;
+    const hideAc = () => {
+      acState = null;
+      acPopup.style.display = "none";
+      acPopup.innerHTML = "";
+    };
+    const applySuggestion = (item) => {
+      const ta = textarea.el;
+      if (!acState) return;
+      const caret = ta.selectionStart ?? ta.value.length;
+      const nextVal = ta.value.slice(0, acState.replaceStart) + item.insert + ta.value.slice(caret);
+      const nextCaret = acState.replaceStart + item.insert.length;
+      tab.query = nextVal;
+      state.queryText = nextVal;
+      textarea.setValue(nextVal);
+      ta.focus();
+      ta.setSelectionRange(nextCaret, nextCaret);
+      hideAc();
+    };
+    const renderAc = () => {
+      if (!acState || acState.items.length === 0) {
+        hideAc();
+        return;
+      }
+      acPopup.innerHTML = "";
+      acState.items.forEach((item, idx) => {
+        const row = document.createElement("div");
+        row.className = idx === acState.activeIdx ? "adb-ac-item is-active" : "adb-ac-item";
+        const nameEl = document.createElement("span");
+        nameEl.className = "adb-ac-name";
+        nameEl.textContent = item.label;
+        const kindEl = document.createElement("span");
+        kindEl.className = "adb-ac-kind";
+        kindEl.textContent = item.kind;
+        row.append(nameEl, kindEl);
+        row.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          applySuggestion(item);
+        });
+        acPopup.appendChild(row);
+      });
+      acPopup.style.display = "flex";
+    };
+    const updateAc = () => {
+      const ta = textarea.el;
+      const caret = ta.selectionStart ?? ta.value.length;
+      const found = computeSuggestions(ta.value, caret, state, activeConn);
+      if (!found) {
+        hideAc();
+        return;
+      }
+      acState = { ...found, activeIdx: 0 };
+      renderAc();
+    };
+    textarea.el.addEventListener("input", () => updateAc());
+    textarea.el.addEventListener("blur", () => {
+      window.setTimeout(() => hideAc(), 120);
+    });
     textarea.el.addEventListener("keydown", (e) => {
       const ke = e;
+      if (ke.ctrlKey && ke.code === "Space") {
+        ke.preventDefault();
+        updateAc();
+        return;
+      }
+      if (acState && acState.items.length > 0) {
+        if (ke.key === "ArrowDown") {
+          ke.preventDefault();
+          acState.activeIdx = (acState.activeIdx + 1) % acState.items.length;
+          renderAc();
+          return;
+        }
+        if (ke.key === "ArrowUp") {
+          ke.preventDefault();
+          acState.activeIdx = (acState.activeIdx - 1 + acState.items.length) % acState.items.length;
+          renderAc();
+          return;
+        }
+        if (ke.key === "Tab" || ke.key === "Enter" && !ke.ctrlKey && !ke.metaKey) {
+          ke.preventDefault();
+          applySuggestion(acState.items[acState.activeIdx]);
+          return;
+        }
+        if (ke.key === "Escape") {
+          ke.preventDefault();
+          hideAc();
+          return;
+        }
+      }
       if ((ke.ctrlKey || ke.metaKey) && ke.key === "Enter") {
         ke.preventDefault();
+        hideAc();
         void runQuery(false);
       }
     });
-    editorWrap.appendChild(textarea.el);
+    editorBox.append(textarea.el, acPopup);
+    editorWrap.appendChild(editorBox);
     const actionRow = document.createElement("div");
     actionRow.style.display = "flex";
     actionRow.style.alignItems = "center";
@@ -2879,6 +4709,7 @@
         variant: "soft",
         size: "sm",
         onClick: () => {
+          tab.query = s.query;
           state.queryText = s.query;
           textarea.setValue(s.query);
         }
@@ -2887,17 +4718,43 @@
     const btnsWrap = document.createElement("div");
     btnsWrap.style.display = "flex";
     btnsWrap.style.alignItems = "center";
-    btnsWrap.style.gap = "8px";
+    btnsWrap.style.gap = "6px";
+    btnsWrap.style.flexWrap = "wrap";
     btnsWrap.appendChild(createBadge({
       label: activeConn.readOnly !== false ? "\u53EA\u8BFB\u4FDD\u62A4\u4E2D" : "\u53D7\u63A7\u53EF\u5199",
       variant: activeConn.readOnly !== false ? "success" : "warning",
       dotStatus: activeConn.readOnly !== false ? "live" : "warn"
     }).el);
     btnsWrap.appendChild(createButton({
+      label: "\u683C\u5F0F\u5316",
+      variant: "secondary",
+      size: "sm",
+      icon: "sparkles",
+      tooltip: activeConn.type === "mongodb" ? "\u7F8E\u5316 JSON \u67E5\u8BE2" : "\u4E00\u952E\u683C\u5F0F\u5316 SQL \u5173\u952E\u5B57\u4E0E\u7F29\u8FDB",
+      onClick: () => {
+        const formatted = formatQueryText(tab.query, activeConn.type);
+        tab.query = formatted;
+        state.queryText = formatted;
+        textarea.setValue(formatted);
+      }
+    }).el);
+    if (activeConn.type !== "redis") {
+      btnsWrap.appendChild(createButton({
+        label: "\u6267\u884C\u8BA1\u5212",
+        variant: "secondary",
+        size: "sm",
+        icon: "zap",
+        loading: tab.loading,
+        tooltip: "\u8FD0\u884C EXPLAIN \u5206\u6790\u7D22\u5F15\u547D\u4E2D\u4E0E\u5168\u8868\u626B\u63CF\u98CE\u9669",
+        onClick: () => void runExplain()
+      }).el);
+    }
+    btnsWrap.appendChild(createButton({
       label: "\u6E05\u7A7A",
       variant: "ghost",
       size: "sm",
       onClick: () => {
+        tab.query = "";
         state.queryText = "";
         textarea.setValue("");
       }
@@ -2907,7 +4764,7 @@
       variant: "primary",
       size: "sm",
       icon: "play",
-      loading: state.queryLoading,
+      loading: tab.loading,
       onClick: () => void runQuery(false)
     });
     btnsWrap.appendChild(runBtn.el);
@@ -2917,22 +4774,97 @@
       title: `${meta.label} \u63A7\u5236\u53F0`,
       content: editorWrap
     }).el);
-    if (state.queryError) {
+    if (tab.error) {
       container.appendChild(createAlert({
         type: "error",
         title: "\u67E5\u8BE2\u88AB\u62E6\u622A\u6216\u6267\u884C\u51FA\u9519",
-        description: state.queryError
+        description: tab.error,
+        closable: true,
+        onClose: () => {
+          tab.error = "";
+        }
       }).el);
       return;
     }
-    if (!state.queryResult) {
+    if (tab.explainResult) {
+      const exp = tab.explainResult;
+      const warns = exp.warnings || [];
+      if (warns.length > 0) {
+        container.appendChild(createAlert({
+          type: "warning",
+          title: `\u6162\u67E5\u8BE2 / \u5168\u8868\u626B\u63CF\u98CE\u9669\u544A\u8B66 (${warns.length})`,
+          description: warns.join("\n")
+        }).el);
+      } else {
+        container.appendChild(createAlert({
+          type: "success",
+          title: "\u6267\u884C\u8BA1\u5212\u5065\u5EB7",
+          description: `\u672A\u68C0\u6D4B\u5230\u660E\u663E\u5168\u8868\u626B\u63CF\u6216\u4E34\u65F6\u6392\u5E8F\u544A\u8B66\uFF08\u8017\u65F6 ${exp.executionMs ?? 0} ms\uFF09\u3002`
+        }).el);
+      }
+      const planBox = document.createElement("div");
+      planBox.className = "adb-grid-box";
+      const planHead = document.createElement("div");
+      planHead.className = "adb-grid-footer";
+      planHead.style.borderTop = "none";
+      planHead.style.borderBottom = "1px solid var(--rui-border-hairline)";
+      const planInfo = document.createElement("div");
+      planInfo.className = "adb-toolbar-group";
+      planInfo.appendChild(createBadge({
+        label: `EXPLAIN (${exp.dialect || activeConn.type}) \xB7 ${exp.executionMs ?? 0} ms`,
+        variant: warns.length > 0 ? "warning" : "brand"
+      }).el);
+      const planActs = document.createElement("div");
+      planActs.className = "adb-toolbar-group";
+      planActs.appendChild(createButton({
+        label: tab.viewMode === "table" ? "\u67E5\u770B\u539F\u59CB JSON" : "\u5207\u56DE\u8BA1\u5212\u8868",
+        variant: "secondary",
+        size: "sm",
+        icon: "code-2",
+        onClick: () => {
+          tab.viewMode = tab.viewMode === "table" ? "json" : "table";
+          actions.rerender();
+        }
+      }).el);
+      planActs.appendChild(createButton({
+        label: "\u5173\u95ED\u8BA1\u5212",
+        variant: "ghost",
+        size: "sm",
+        onClick: () => {
+          tab.explainResult = null;
+          actions.rerender();
+        }
+      }).el);
+      planHead.append(planInfo, planActs);
+      planBox.appendChild(planHead);
+      const planBody = document.createElement("div");
+      planBody.className = "adb-grid-scroll";
+      if (tab.viewMode === "json") {
+        const pre = document.createElement("pre");
+        pre.className = "adb-code-pre";
+        pre.style.border = "none";
+        pre.style.maxHeight = "none";
+        pre.textContent = JSON.stringify(exp.rawPlan ?? exp.rows, null, 2);
+        planBody.appendChild(pre);
+      } else {
+        planBody.appendChild(renderRichDataTable({
+          columns: exp.columns || [],
+          rows: exp.rows || [],
+          sortable: false
+        }));
+      }
+      planBox.appendChild(planBody);
+      container.appendChild(planBox);
+      return;
+    }
+    if (!tab.result) {
       container.appendChild(createEmpty({
         icon: "terminal",
-        description: "\u8F93\u5165\u8BED\u53E5\u540E\u70B9\u51FB\u300C\u6267\u884C\u300D\u6216\u6309 Ctrl+Enter \u67E5\u770B\u7ED3\u679C"
+        description: "\u8F93\u5165\u8BED\u53E5\u540E\u70B9\u51FB\u300C\u6267\u884C\u300D\u6216\u6309 Ctrl+Enter \u67E5\u770B\u7ED3\u679C\uFF0C\u4E5F\u53EF\u70B9\u51FB\u300C\u6267\u884C\u8BA1\u5212\u300D\u68C0\u67E5\u7D22\u5F15\u547D\u4E2D"
       }).el);
       return;
     }
-    const res = state.queryResult;
+    const res = tab.result;
     const resultBox = document.createElement("div");
     resultBox.className = "adb-grid-box";
     const resHead = document.createElement("div");
@@ -2951,15 +4883,21 @@
         variant: "warning"
       }).el);
     }
+    if (res.maskSensitive && res.maskedColumns && res.maskedColumns.length > 0) {
+      infoGroup.appendChild(createBadge({
+        label: `\u5DF2\u8131\u654F: ${res.maskedColumns.join(", ")}`,
+        variant: "warning"
+      }).el);
+    }
     const viewActions = document.createElement("div");
     viewActions.className = "adb-toolbar-group";
     viewActions.appendChild(createButton({
-      label: state.queryViewMode === "table" ? "\u5207\u5230 JSON" : "\u5207\u5230\u8868\u683C",
+      label: tab.viewMode === "table" ? "\u5207\u5230 JSON" : "\u5207\u5230\u8868\u683C",
       variant: "secondary",
       size: "sm",
-      icon: state.queryViewMode === "table" ? "code-2" : "table",
+      icon: tab.viewMode === "table" ? "code-2" : "table",
       onClick: () => {
-        state.queryViewMode = state.queryViewMode === "table" ? "json" : "table";
+        tab.viewMode = tab.viewMode === "table" ? "json" : "table";
         actions.rerender();
       }
     }).el);
@@ -2985,7 +4923,7 @@
     resultBox.appendChild(resHead);
     const bodyScroll = document.createElement("div");
     bodyScroll.className = "adb-grid-scroll";
-    if (state.queryViewMode === "json") {
+    if (tab.viewMode === "json") {
       const pre = document.createElement("pre");
       pre.className = "adb-code-pre";
       pre.style.border = "none";
@@ -3128,9 +5066,353 @@
     container.appendChild(list);
   }
 
+  // src/panel/views/schemaTools.ts
+  function openDdlDumpModal(opts) {
+    const wrap = document.createElement("div");
+    wrap.className = "adb-portal-scope";
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "10px";
+    wrap.style.minWidth = "min(680px, 84vw)";
+    const bodyHost = document.createElement("div");
+    bodyHost.style.display = "flex";
+    bodyHost.style.flexDirection = "column";
+    bodyHost.style.gap = "10px";
+    wrap.appendChild(bodyHost);
+    let ddlContent = "";
+    let dbLabel = opts.database || opts.conn.database || opts.conn.name;
+    const footer = document.createElement("div");
+    footer.style.display = "flex";
+    footer.style.gap = "8px";
+    const closeBtn = createButton({ label: "\u5173\u95ED", variant: "secondary", size: "sm", onClick: () => modal.close() });
+    const copyBtn = createButton({
+      label: "\u590D\u5236 DDL",
+      variant: "soft",
+      size: "sm",
+      icon: "code-2",
+      disabled: true,
+      onClick: () => void copyText(ddlContent, "\u6574\u5E93 DDL")
+    });
+    const dlBtn = createButton({
+      label: "\u4E0B\u8F7D .sql",
+      variant: "primary",
+      size: "sm",
+      icon: "download",
+      disabled: true,
+      onClick: () => {
+        const safeName = dbLabel.replace(/[^\w.-]+/g, "_") || "schema";
+        downloadBlob(`${safeName}_ddl.sql`, ddlContent, "text/sql;charset=utf-8");
+        toast.success(`\u5DF2\u4E0B\u8F7D ${safeName}_ddl.sql`);
+      }
+    });
+    footer.append(closeBtn.el, copyBtn.el, dlBtn.el);
+    const modal = createModal({
+      title: `\u6574\u5E93 DDL \u5BFC\u51FA \xB7 ${opts.conn.name}${opts.database ? ` / ${opts.database}` : ""}`,
+      content: wrap,
+      footer
+    });
+    modal.open();
+    for (let i = 0; i < 6; i++) {
+      bodyHost.appendChild(createSkeleton({ height: "22px", width: i === 0 ? "50%" : "100%" }).el);
+    }
+    void apiRequest("POST", "/api/db/dump-ddl", {
+      connection: opts.conn.id,
+      database: opts.database || void 0
+    }).then((res) => {
+      bodyHost.innerHTML = "";
+      ddlContent = res.ddl || "";
+      dbLabel = res.database || dbLabel;
+      const metaBar = document.createElement("div");
+      metaBar.style.display = "flex";
+      metaBar.style.alignItems = "center";
+      metaBar.style.gap = "8px";
+      metaBar.appendChild(createBadge({ label: `\u5DF2\u5BFC\u51FA ${res.tableCount} \u4E2A\u5BF9\u8C61 DDL`, variant: "brand" }).el);
+      metaBar.appendChild(createBadge({ label: `${ddlContent.length} \u5B57\u7B26`, variant: "neutral" }).el);
+      const pre = document.createElement("pre");
+      pre.className = "adb-code-pre";
+      pre.style.maxHeight = "440px";
+      pre.textContent = ddlContent || "-- \u5F53\u524D\u6570\u636E\u5E93\u6682\u65E0\u53EF\u5BFC\u51FA\u7684 DDL \u5BF9\u8C61";
+      bodyHost.append(metaBar, pre);
+      copyBtn.el.disabled = !ddlContent;
+      dlBtn.el.disabled = !ddlContent;
+    }).catch((err) => {
+      bodyHost.innerHTML = "";
+      bodyHost.appendChild(createAlert({
+        type: "error",
+        title: "\u5BFC\u51FA\u6574\u5E93 DDL \u5931\u8D25",
+        description: err.message
+      }).el);
+    });
+  }
+  function openSchemaDiffModal(opts) {
+    const conns = opts.connections.filter((c) => c.type !== "redis");
+    if (conns.length === 0) {
+      toast.warning("\u6682\u65E0\u652F\u6301\u7ED3\u6784\u5BF9\u6BD4\u7684\u6570\u636E\u5E93\u8FDE\u63A5\uFF08\u652F\u6301 SQLite / MySQL / PostgreSQL / MongoDB\uFF09");
+      return;
+    }
+    let srcConnId = opts.activeConn && opts.activeConn.type !== "redis" ? opts.activeConn.id : conns[0].id;
+    let tgtConnId = conns.find((c) => c.id !== srcConnId)?.id || srcConnId;
+    let srcDbs = [];
+    let tgtDbs = [];
+    let srcDb = opts.activeDatabase || "";
+    let tgtDb = "";
+    let diffResult = null;
+    let loading = false;
+    let errorMsg = "";
+    const wrap = document.createElement("div");
+    wrap.className = "adb-portal-scope";
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "12px";
+    wrap.style.minWidth = "min(740px, 86vw)";
+    const controlsHost = document.createElement("div");
+    controlsHost.className = "adb-form-grid";
+    const resultHost = document.createElement("div");
+    resultHost.style.display = "flex";
+    resultHost.style.flexDirection = "column";
+    resultHost.style.gap = "10px";
+    wrap.append(controlsHost, resultHost);
+    const loadDbList = async (connId) => {
+      try {
+        const res = await apiRequest("POST", "/api/db/databases", {
+          connection: connId
+        });
+        return res.databases || [];
+      } catch {
+        return [];
+      }
+    };
+    const renderResult = () => {
+      resultHost.innerHTML = "";
+      if (loading) {
+        for (let i = 0; i < 4; i++) {
+          resultHost.appendChild(createSkeleton({ height: "26px", width: "100%" }).el);
+        }
+        return;
+      }
+      if (errorMsg) {
+        resultHost.appendChild(createAlert({ type: "error", title: "\u7ED3\u6784\u5BF9\u6BD4\u5931\u8D25", description: errorMsg }).el);
+        return;
+      }
+      if (!diffResult) {
+        resultHost.appendChild(createEmpty({
+          icon: "layers",
+          description: "\u9009\u62E9\u6E90\u5E93\u4E0E\u76EE\u6807\u5E93\u540E\u70B9\u51FB\u300C\u5F00\u59CB\u5BF9\u6BD4\u300D\uFF0C\u81EA\u52A8\u8BC6\u522B\u65B0\u589E/\u7F3A\u5931\u8868\u4E0E\u5217/\u7D22\u5F15\u5DEE\u5F02"
+        }).el);
+        return;
+      }
+      const s = diffResult.summary;
+      const summaryEl = document.createElement("div");
+      summaryEl.className = "adb-diff-summary";
+      const stats = [
+        { label: "\u4EC5\u6E90\u5E93\u5B58\u5728", val: s.onlyInSource, color: s.onlyInSource > 0 ? "#dc2626" : void 0 },
+        { label: "\u4EC5\u76EE\u6807\u5E93\u5B58\u5728", val: s.onlyInTarget, color: s.onlyInTarget > 0 ? "#059669" : void 0 },
+        { label: "\u7ED3\u6784\u5DEE\u5F02\u8868", val: s.modified, color: s.modified > 0 ? "#d97706" : void 0 },
+        { label: "\u7ED3\u6784\u4E00\u81F4\u8868", val: s.identical, color: void 0 }
+      ];
+      for (const item of stats) {
+        const box = document.createElement("div");
+        box.className = "adb-diff-stat";
+        const v = document.createElement("div");
+        v.className = "adb-diff-stat-val";
+        v.textContent = String(item.val);
+        if (item.color) v.style.color = item.color;
+        const l = document.createElement("div");
+        l.className = "adb-diff-stat-lbl";
+        l.textContent = item.label;
+        box.append(v, l);
+        summaryEl.appendChild(box);
+      }
+      resultHost.appendChild(summaryEl);
+      if (s.onlyInSource === 0 && s.onlyInTarget === 0 && s.modified === 0) {
+        resultHost.appendChild(createAlert({
+          type: "success",
+          title: "\u4E24\u4E2A\u6570\u636E\u5E93\u8868\u7ED3\u6784\u5B8C\u5168\u4E00\u81F4",
+          description: `\u5171\u6BD4\u5BF9 ${s.identical} \u5F20\u8868\uFF0C\u672A\u53D1\u73B0\u4EFB\u4F55\u5B57\u6BB5\u6216\u7D22\u5F15\u5DEE\u5F02\u3002`
+        }).el);
+        return;
+      }
+      const sec = document.createElement("div");
+      sec.className = "adb-diff-section";
+      for (const t of diffResult.onlyInSource) {
+        const card = document.createElement("div");
+        card.className = "adb-diff-item";
+        const line = document.createElement("div");
+        line.className = "adb-diff-line adb-diff-line--del";
+        line.textContent = `- [\u4EC5\u6E90\u5E93\u5B58\u5728] ${t.table} (${t.kind}, ${t.columns} \u5217)`;
+        card.appendChild(line);
+        sec.appendChild(card);
+      }
+      for (const t of diffResult.onlyInTarget) {
+        const card = document.createElement("div");
+        card.className = "adb-diff-item";
+        const line = document.createElement("div");
+        line.className = "adb-diff-line adb-diff-line--add";
+        line.textContent = `+ [\u4EC5\u76EE\u6807\u5E93\u5B58\u5728] ${t.table} (${t.kind}, ${t.columns} \u5217)`;
+        card.appendChild(line);
+        sec.appendChild(card);
+      }
+      for (const m of diffResult.modified) {
+        const card = document.createElement("div");
+        card.className = "adb-diff-item";
+        const head = document.createElement("strong");
+        head.style.fontSize = "13px";
+        head.textContent = `~ \u8868\u7ED3\u6784\u5DEE\u5F02: ${m.table}`;
+        card.appendChild(head);
+        for (const c of m.addedColumns) {
+          const d = document.createElement("div");
+          d.className = "adb-diff-line adb-diff-line--add";
+          d.textContent = `+ \u5217 ${c.name} (${c.type || "?"})`;
+          card.appendChild(d);
+        }
+        for (const c of m.removedColumns) {
+          const d = document.createElement("div");
+          d.className = "adb-diff-line adb-diff-line--del";
+          d.textContent = `- \u5217 ${c.name} (${c.type || "?"})`;
+          card.appendChild(d);
+        }
+        for (const c of m.changedColumns) {
+          const d = document.createElement("div");
+          d.className = "adb-diff-line adb-diff-line--chg";
+          d.textContent = `~ \u5217 ${c.name}: ${c.fromType}(null=${c.fromNullable},pk=${c.fromPk}) -> ${c.toType}(null=${c.toNullable},pk=${c.toPk})`;
+          card.appendChild(d);
+        }
+        for (const idx of m.addedIndexes) {
+          const d = document.createElement("div");
+          d.className = "adb-diff-line adb-diff-line--add";
+          d.textContent = `+ \u7D22\u5F15 ${idx}`;
+          card.appendChild(d);
+        }
+        for (const idx of m.removedIndexes) {
+          const d = document.createElement("div");
+          d.className = "adb-diff-line adb-diff-line--del";
+          d.textContent = `- \u7D22\u5F15 ${idx}`;
+          card.appendChild(d);
+        }
+        sec.appendChild(card);
+      }
+      resultHost.appendChild(sec);
+    };
+    const renderControls = () => {
+      controlsHost.innerHTML = "";
+      const connOptions = conns.map((c) => ({ value: c.id, label: `${c.name} (${c.type.toUpperCase()})` }));
+      const makeField = (label, el) => {
+        const f = document.createElement("div");
+        f.className = "adb-field";
+        const l = document.createElement("label");
+        l.textContent = label;
+        f.append(l, el);
+        return f;
+      };
+      const srcConnSel = createSelect({
+        fullWidth: true,
+        value: srcConnId,
+        options: connOptions,
+        onChange: async (v) => {
+          srcConnId = v;
+          srcDbs = await loadDbList(srcConnId);
+          srcDb = srcDbs[0]?.name || "";
+          renderControls();
+        }
+      });
+      const srcDbSel = createSelect({
+        fullWidth: true,
+        value: srcDb,
+        options: srcDbs.length > 0 ? srcDbs.map((d) => ({ value: d.name, label: d.name })) : [{ value: "", label: "\u9ED8\u8BA4\u6570\u636E\u5E93" }],
+        onChange: (v) => {
+          srcDb = v;
+        }
+      });
+      const tgtConnSel = createSelect({
+        fullWidth: true,
+        value: tgtConnId,
+        options: connOptions,
+        onChange: async (v) => {
+          tgtConnId = v;
+          tgtDbs = await loadDbList(tgtConnId);
+          tgtDb = tgtDbs.find((d) => d.name !== srcDb)?.name || tgtDbs[0]?.name || "";
+          renderControls();
+        }
+      });
+      const tgtDbSel = createSelect({
+        fullWidth: true,
+        value: tgtDb,
+        options: tgtDbs.length > 0 ? tgtDbs.map((d) => ({ value: d.name, label: d.name })) : [{ value: "", label: "\u9ED8\u8BA4\u6570\u636E\u5E93" }],
+        onChange: (v) => {
+          tgtDb = v;
+        }
+      });
+      controlsHost.append(
+        makeField("\u6E90\u8FDE\u63A5 (Source)", srcConnSel.el),
+        makeField("\u76EE\u6807\u8FDE\u63A5 (Target)", tgtConnSel.el),
+        makeField("\u6E90\u6570\u636E\u5E93", srcDbSel.el),
+        makeField("\u76EE\u6807\u6570\u636E\u5E93", tgtDbSel.el)
+      );
+    };
+    const runDiff = async () => {
+      loading = true;
+      errorMsg = "";
+      diffResult = null;
+      renderResult();
+      diffBtn.setLoading(true, "\u6BD4\u5BF9\u4E2D...");
+      try {
+        diffResult = await apiRequest("POST", "/api/db/schema-diff", {
+          sourceConnection: srcConnId,
+          sourceDatabase: srcDb || void 0,
+          targetConnection: tgtConnId,
+          targetDatabase: tgtDb || void 0
+        });
+        copyJsonBtn.el.disabled = false;
+      } catch (err) {
+        errorMsg = err.message;
+      } finally {
+        loading = false;
+        diffBtn.setLoading(false, "\u5F00\u59CB\u5BF9\u6BD4");
+        renderResult();
+      }
+    };
+    const footer = document.createElement("div");
+    footer.style.display = "flex";
+    footer.style.gap = "8px";
+    const closeBtn = createButton({ label: "\u5173\u95ED", variant: "secondary", size: "sm", onClick: () => modal.close() });
+    const copyJsonBtn = createButton({
+      label: "\u590D\u5236 Diff JSON",
+      variant: "soft",
+      size: "sm",
+      icon: "code-2",
+      disabled: true,
+      onClick: () => {
+        if (diffResult) void copyText(JSON.stringify(diffResult, null, 2), "Schema Diff");
+      }
+    });
+    const diffBtn = createButton({
+      label: "\u5F00\u59CB\u5BF9\u6BD4",
+      variant: "primary",
+      size: "sm",
+      icon: "layers",
+      onClick: () => void runDiff()
+    });
+    footer.append(closeBtn.el, copyJsonBtn.el, diffBtn.el);
+    const modal = createModal({
+      title: "\u8DE8\u5E93\u7ED3\u6784\u5BF9\u6BD4 (Schema Diff)",
+      content: wrap,
+      footer
+    });
+    renderControls();
+    renderResult();
+    modal.open();
+    void Promise.all([loadDbList(srcConnId), loadDbList(tgtConnId)]).then(([sList, tList]) => {
+      srcDbs = sList;
+      tgtDbs = tList;
+      if (!srcDb || !srcDbs.some((d) => d.name === srcDb)) srcDb = srcDbs[0]?.name || "";
+      tgtDb = tgtDbs.find((d) => tgtConnId !== srcConnId || d.name !== srcDb)?.name || tgtDbs[0]?.name || "";
+      renderControls();
+    });
+  }
+
   // src/panel/index.ts
   (() => {
-    const PANEL_VERSION = "20261218-v7";
+    const PANEL_VERSION = "20261218-v8";
     const ROOT_ID = "__agy_db_root__";
     const ITEM_ID = "__agy_db_item__";
     const STYLE_ID = "__agy_db_style__";
@@ -3293,7 +5575,9 @@ ${styles_default}`;
       const reqTable = state.activeTable;
       state.previewLoading = true;
       state.previewError = "";
+      state.selectedRowIndices.clear();
       renderMainContent();
+      const effectiveMaskOn = state.maskOverride !== null ? state.maskOverride : conn.maskSensitive !== false;
       try {
         const res = await apiRequest("POST", "/api/db/preview", {
           connection: reqConnId,
@@ -3304,7 +5588,8 @@ ${styles_default}`;
           sortBy: state.sortBy,
           sortDir: state.sortDir,
           search: state.dataSearch,
-          where: state.dataWhere
+          where: state.dataWhere,
+          maskSensitive: effectiveMaskOn
         });
         if (myGen !== previewGen || state.activeConnId !== reqConnId || state.activeTable !== reqTable) return;
         state.preview = res;
@@ -3352,6 +5637,27 @@ ${styles_default}`;
         }
       }
     }
+    async function ensureSchemaColumnsCache() {
+      const conn = activeConn();
+      if (!conn || conn.type === "redis") return;
+      const cacheKey = `${conn.id}:${state.activeDatabase || "default"}`;
+      if (state.schemaColumnsCache[cacheKey]) return;
+      state.schemaColumnsCache[cacheKey] = {};
+      try {
+        const res = await apiRequest("POST", "/api/db/schema-overview", {
+          connection: conn.id,
+          database: state.activeDatabase || void 0,
+          limit: 60,
+          includeCounts: false
+        });
+        const map = {};
+        for (const t of res.tables || []) {
+          map[t.name] = (t.columns || []).map((c) => c.split("(")[0].trim()).filter(Boolean);
+        }
+        state.schemaColumnsCache[cacheKey] = map;
+      } catch {
+      }
+    }
     async function refreshHistory() {
       try {
         const res = await apiRequest("GET", "/api/history");
@@ -3376,6 +5682,8 @@ ${styles_default}`;
       if (state.activeTab === "data") {
         renderDataGridView(mainContentHost, state, conn, {
           reloadPreview: () => void loadPreview(),
+          reloadTables: () => void loadTables(),
+          rerender: () => renderMainContent(),
           selectTable: (t) => {
             state.activeTable = t;
             state.page = 1;
@@ -3383,6 +5691,7 @@ ${styles_default}`;
             state.sortDir = "";
             state.dataSearch = "";
             state.dataWhere = "";
+            state.selectedRowIndices.clear();
             renderSidebar();
             void loadPreview();
           }
@@ -3390,6 +5699,7 @@ ${styles_default}`;
       } else if (state.activeTab === "schema") {
         renderStructureView(mainContentHost, state);
       } else if (state.activeTab === "query") {
+        void ensureSchemaColumnsCache();
         renderQueryConsoleView(mainContentHost, state, conn, {
           rerender: () => renderMainContent(),
           refreshHistory
@@ -3397,6 +5707,8 @@ ${styles_default}`;
       } else {
         renderHistoryView(mainContentHost, state, {
           loadIntoConsole: (q) => {
+            const tab = getActiveQueryTab(state);
+            tab.query = q;
             state.queryText = q;
             state.activeTab = "query";
             savePref("activeTab", "query");
@@ -3502,6 +5814,10 @@ ${styles_default}`;
           items: [
             { key: "refresh", label: "\u5237\u65B0\u5BF9\u8C61\u5217\u8868", icon: "refresh-cw" },
             { key: "copy", label: "\u590D\u5236\u6570\u636E\u5E93\u540D", icon: "code-2" },
+            ...conn.type !== "redis" ? [
+              { key: "dump-ddl", label: "\u5BFC\u51FA\u6574\u5E93 DDL (.sql)", icon: "file-up", divided: true },
+              { key: "schema-diff", label: "\u8DE8\u5E93\u7ED3\u6784\u5BF9\u6BD4 (Schema Diff)", icon: "layers" }
+            ] : [],
             { key: "drop-db", label: conn.type === "redis" ? "\u6E05\u7A7A\u5F53\u524D DB (FLUSHDB)" : "\u5220\u9664\u5F53\u524D\u6570\u636E\u5E93 (DROP)", icon: "trash-2", danger: true, divided: true }
           ],
           onSelect: (actionKey) => {
@@ -3509,6 +5825,14 @@ ${styles_default}`;
               void loadTables();
             } else if (actionKey === "copy") {
               void copyText(state.activeDatabase, "\u6570\u636E\u5E93\u540D");
+            } else if (actionKey === "dump-ddl") {
+              openDdlDumpModal({ conn, database: state.activeDatabase });
+            } else if (actionKey === "schema-diff") {
+              openSchemaDiffModal({
+                connections: state.connections,
+                activeConn: conn,
+                activeDatabase: state.activeDatabase
+              });
             } else if (actionKey === "drop-db") {
               const targetDb = state.activeDatabase;
               if (!targetDb) return;
@@ -3668,7 +5992,9 @@ ${styles_default}`;
               } else if (key === "schema") {
                 openTableAction(name, "schema");
               } else if (key === "query") {
-                state.queryText = buildSampleQuery(name);
+                const q = buildSampleQuery(name);
+                getActiveQueryTab(state).query = q;
+                state.queryText = q;
                 openTableAction(name, "query");
               } else if (key === "copy-name") {
                 await copyText(name, "\u5BF9\u8C61\u540D\u79F0");
@@ -3822,6 +6148,12 @@ ${styles_default}`;
           label: conn.readOnly !== false ? "\u53EA\u8BFB" : "\u53EF\u5199",
           variant: conn.readOnly !== false ? "success" : "warning"
         }).el);
+        if (conn.sshTunnel?.enabled) {
+          pill.appendChild(createBadge({
+            label: conn.sshTunnel.agySshServer ? `SSH:${conn.sshTunnel.agySshServer}` : "SSH \u96A7\u9053",
+            variant: "brand"
+          }).el);
+        }
         topLeft.appendChild(pill);
       }
       if (state.serviceStatus) {
@@ -3900,6 +6232,28 @@ ${styles_default}`;
             }
           }
         });
+        if (conn.type !== "redis") {
+          connActions.appendChild(createButton({
+            label: "DDL",
+            variant: "ghost",
+            size: "sm",
+            icon: "file-up",
+            tooltip: "\u5BFC\u51FA\u5F53\u524D\u6570\u636E\u5E93\u5168\u90E8\u5BF9\u8C61 DDL (.sql)",
+            onClick: () => openDdlDumpModal({ conn, database: state.activeDatabase })
+          }).el);
+          connActions.appendChild(createButton({
+            label: "\u7ED3\u6784\u5BF9\u6BD4",
+            variant: "ghost",
+            size: "sm",
+            icon: "layers",
+            tooltip: "\u8DE8\u5E93 / \u8DE8\u73AF\u5883 Schema Diff \u8868\u7ED3\u6784\u5DEE\u5F02\u5BF9\u6BD4",
+            onClick: () => openSchemaDiffModal({
+              connections: state.connections,
+              activeConn: conn,
+              activeDatabase: state.activeDatabase
+            })
+          }).el);
+        }
         connActions.append(testBtn.el, editBtn.el, delPop.el);
         topRight.appendChild(connActions);
       }

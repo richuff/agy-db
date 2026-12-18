@@ -374,3 +374,114 @@ export async function dropDatabase(conn, { database }) {
   await closeConnections(conn.id || conn.name);
   return { ok: true, database: dbName };
 }
+
+function buildWhereByKeysMysql(colNames, keyValues) {
+  if (!keyValues || typeof keyValues !== "object") throw new Error("缺少主键/定位条件");
+  const entries = Object.entries(keyValues).filter(([k]) => colNames.includes(k));
+  if (entries.length === 0) throw new Error("定位条件不包含有效列名");
+  const clauses = [];
+  const params = [];
+  for (const [k, v] of entries) {
+    const qk = quoteIdent(k, "mysql");
+    if (v === null || v === undefined) {
+      clauses.push(`${qk} IS NULL`);
+    } else {
+      clauses.push(`${qk} = ?`);
+      params.push(typeof v === "object" ? JSON.stringify(v) : v);
+    }
+  }
+  return { whereSql: clauses.join(" AND "), params };
+}
+
+export async function insertRow(conn, { database, table, row }) {
+  const dbName = database || conn.database;
+  if (!dbName || !table || !row || typeof row !== "object") throw new Error("缺少数据库、表名或行数据");
+  const pool = getPool(conn, dbName);
+  const meta = await getMysqlMeta(pool, dbName, table);
+  const validCols = new Set(meta.columns.map((c) => c.name));
+  const entries = Object.entries(row).filter(([k]) => validCols.has(k));
+  if (entries.length === 0) throw new Error("未提供任何有效列");
+  const qt = `${quoteIdent(dbName, "mysql")}.${quoteIdent(table, "mysql")}`;
+  const colsSql = entries.map(([k]) => quoteIdent(k, "mysql")).join(", ");
+  const placeholders = entries.map(() => "?").join(", ");
+  const vals = entries.map(([, v]) => (v === undefined ? null : (v !== null && typeof v === "object" ? JSON.stringify(v) : v)));
+  const [res] = await pool.query(`INSERT INTO ${qt} (${colsSql}) VALUES (${placeholders})`, vals);
+  return { ok: true, changes: Number(res?.affectedRows ?? 0), insertId: Number(res?.insertId ?? 0) };
+}
+
+export async function updateRow(conn, { database, table, keyValues, changes }) {
+  const dbName = database || conn.database;
+  if (!dbName || !table || !changes || typeof changes !== "object") throw new Error("缺少数据库、表名或更新字段");
+  const pool = getPool(conn, dbName);
+  const meta = await getMysqlMeta(pool, dbName, table);
+  const colNames = meta.columns.map((c) => c.name);
+  const { whereSql, params: whereParams } = buildWhereByKeysMysql(colNames, keyValues);
+  const setEntries = Object.entries(changes).filter(([k]) => colNames.includes(k));
+  if (setEntries.length === 0) throw new Error("未提供可更新的有效列");
+  const qt = `${quoteIdent(dbName, "mysql")}.${quoteIdent(table, "mysql")}`;
+  const setSql = setEntries.map(([k]) => `${quoteIdent(k, "mysql")} = ?`).join(", ");
+  const setVals = setEntries.map(([, v]) => (v === undefined ? null : (v !== null && typeof v === "object" ? JSON.stringify(v) : v)));
+  const [res] = await pool.query(`UPDATE ${qt} SET ${setSql} WHERE ${whereSql} LIMIT 1`, [...setVals, ...whereParams]);
+  return { ok: true, changes: Number(res?.affectedRows ?? 0) };
+}
+
+export async function deleteRows(conn, { database, table, rowsKeys }) {
+  const dbName = database || conn.database;
+  if (!dbName || !table || !Array.isArray(rowsKeys) || rowsKeys.length === 0) throw new Error("请选择至少一行进行删除");
+  if (rowsKeys.length > 100) throw new Error("单次最多删除 100 行");
+  const pool = getPool(conn, dbName);
+  const meta = await getMysqlMeta(pool, dbName, table);
+  const colNames = meta.columns.map((c) => c.name);
+  const qt = `${quoteIdent(dbName, "mysql")}.${quoteIdent(table, "mysql")}`;
+  const client = await pool.getConnection();
+  let totalDeleted = 0;
+  try {
+    await client.beginTransaction();
+    for (const kv of rowsKeys) {
+      const { whereSql, params } = buildWhereByKeysMysql(colNames, kv);
+      const [res] = await client.query(`DELETE FROM ${qt} WHERE ${whereSql} LIMIT 1`, params);
+      totalDeleted += Number(res?.affectedRows ?? 0);
+    }
+    await client.commit();
+    return { ok: true, deletedRows: totalDeleted };
+  } catch (err) {
+    try { await client.rollback(); } catch {}
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function explainQuery(conn, { database, query }) {
+  const verdict = validateSqlQuery(query, { readOnly: true, allowWrite: false, dialect: "mysql" });
+  if (!verdict.allowed) return { ok: false, error: verdict.error || "仅支持对只读 SELECT 语句执行 EXPLAIN" };
+  const started = Date.now();
+  const pool = getPool(conn, database || conn.database);
+  const [rawRows] = await pool.query(`EXPLAIN ${String(query).trim()}`);
+  const rows = Array.isArray(rawRows) ? rawRows.map(serializeRow) : [];
+  const warnings = [];
+  for (const r of rows) {
+    const type = String(r.type || "").toUpperCase();
+    const extra = String(r.Extra || "");
+    const tbl = r.table || "(derived)";
+    if (type === "ALL") warnings.push(`表 ${tbl} 触发全表扫描 (type=ALL, 预计扫描 ${r.rows ?? "?"} 行)`);
+    if (type === "INDEX") warnings.push(`表 ${tbl} 触发全索引扫描 (type=index)`);
+    if (/Using filesort/i.test(extra)) warnings.push(`表 ${tbl} 使用外部排序 (Using filesort)`);
+    if (/Using temporary/i.test(extra)) warnings.push(`表 ${tbl} 创建临时表 (Using temporary)`);
+  }
+  let rawPlan = rows;
+  try {
+    const [jsonRows] = await pool.query(`EXPLAIN FORMAT=JSON ${String(query).trim()}`);
+    const txt = jsonRows?.[0]?.EXPLAIN;
+    if (txt) rawPlan = JSON.parse(txt);
+  } catch {}
+  return {
+    ok: true,
+    dialect: "mysql",
+    executionMs: Date.now() - started,
+    warnings,
+    columns: inferColumnsFromRows(rows),
+    rows,
+    rawPlan,
+  };
+}

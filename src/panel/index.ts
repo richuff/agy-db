@@ -27,18 +27,20 @@ import {
   type DbDriverType,
   type DbHistoryItem,
   type DbPreviewResult,
+  type DbSchemaOverviewResult,
   type DbTableItem,
 } from "./api";
-import { createInitialState, savePref, type WorkspaceTab } from "./state";
+import { createInitialState, getActiveQueryTab, savePref, type WorkspaceTab } from "./state";
 import { copyText, DRIVER_META, getDriverBadgeVariant } from "./utils";
 import { openConnectionModal } from "./views/connections";
 import { openDangerConfirmModal } from "./views/dangerConfirm";
 import { renderDataGridView } from "./views/dataGrid";
 import { renderStructureView } from "./views/structure";
 import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole";
+import { openDdlDumpModal, openSchemaDiffModal } from "./views/schemaTools";
 
 (() => {
-  const PANEL_VERSION = "20261218-v7";
+  const PANEL_VERSION = "20261218-v8";
   const ROOT_ID = "__agy_db_root__";
   const ITEM_ID = "__agy_db_item__";
   const STYLE_ID = "__agy_db_style__";
@@ -223,7 +225,12 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
     const reqTable = state.activeTable;
     state.previewLoading = true;
     state.previewError = "";
+    state.selectedRowIndices.clear();
     renderMainContent();
+
+    const effectiveMaskOn = state.maskOverride !== null
+      ? state.maskOverride
+      : conn.maskSensitive !== false;
 
     try {
       const res = await apiRequest<DbPreviewResult>("POST", "/api/db/preview", {
@@ -236,6 +243,7 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
         sortDir: state.sortDir,
         search: state.dataSearch,
         where: state.dataWhere,
+        maskSensitive: effectiveMaskOn,
       });
       if (myGen !== previewGen || state.activeConnId !== reqConnId || state.activeTable !== reqTable) return;
       state.preview = res;
@@ -286,6 +294,27 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
     }
   }
 
+  async function ensureSchemaColumnsCache(): Promise<void> {
+    const conn = activeConn();
+    if (!conn || conn.type === "redis") return;
+    const cacheKey = `${conn.id}:${state.activeDatabase || "default"}`;
+    if (state.schemaColumnsCache[cacheKey]) return;
+    state.schemaColumnsCache[cacheKey] = {};
+    try {
+      const res = await apiRequest<DbSchemaOverviewResult>("POST", "/api/db/schema-overview", {
+        connection: conn.id,
+        database: state.activeDatabase || undefined,
+        limit: 60,
+        includeCounts: false,
+      });
+      const map: Record<string, string[]> = {};
+      for (const t of res.tables || []) {
+        map[t.name] = (t.columns || []).map((c) => c.split("(")[0].trim()).filter(Boolean);
+      }
+      state.schemaColumnsCache[cacheKey] = map;
+    } catch {}
+  }
+
   async function refreshHistory(): Promise<void> {
     try {
       const res = await apiRequest<{ ok: boolean; history: DbHistoryItem[] }>("GET", "/api/history");
@@ -314,6 +343,8 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
     if (state.activeTab === "data") {
       renderDataGridView(mainContentHost, state, conn, {
         reloadPreview: () => void loadPreview(),
+        reloadTables: () => void loadTables(),
+        rerender: () => renderMainContent(),
         selectTable: (t) => {
           state.activeTable = t;
           state.page = 1;
@@ -321,6 +352,7 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
           state.sortDir = "";
           state.dataSearch = "";
           state.dataWhere = "";
+          state.selectedRowIndices.clear();
           renderSidebar();
           void loadPreview();
         },
@@ -328,6 +360,7 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
     } else if (state.activeTab === "schema") {
       renderStructureView(mainContentHost, state);
     } else if (state.activeTab === "query") {
+      void ensureSchemaColumnsCache();
       renderQueryConsoleView(mainContentHost, state, conn, {
         rerender: () => renderMainContent(),
         refreshHistory,
@@ -335,6 +368,8 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
     } else {
       renderHistoryView(mainContentHost, state, {
         loadIntoConsole: (q) => {
+          const tab = getActiveQueryTab(state);
+          tab.query = q;
           state.queryText = q;
           state.activeTab = "query";
           savePref("activeTab", "query");
@@ -454,6 +489,12 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
         items: [
           { key: "refresh", label: "刷新对象列表", icon: "refresh-cw" },
           { key: "copy", label: "复制数据库名", icon: "code-2" },
+          ...(conn.type !== "redis"
+            ? [
+                { key: "dump-ddl", label: "导出整库 DDL (.sql)", icon: "file-up", divided: true },
+                { key: "schema-diff", label: "跨库结构对比 (Schema Diff)", icon: "layers" },
+              ]
+            : []),
           { key: "drop-db", label: conn.type === "redis" ? "清空当前 DB (FLUSHDB)" : "删除当前数据库 (DROP)", icon: "trash-2", danger: true, divided: true },
         ],
         onSelect: (actionKey) => {
@@ -461,6 +502,14 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
             void loadTables();
           } else if (actionKey === "copy") {
             void copyText(state.activeDatabase, "数据库名");
+          } else if (actionKey === "dump-ddl") {
+            openDdlDumpModal({ conn, database: state.activeDatabase });
+          } else if (actionKey === "schema-diff") {
+            openSchemaDiffModal({
+              connections: state.connections,
+              activeConn: conn,
+              activeDatabase: state.activeDatabase,
+            });
           } else if (actionKey === "drop-db") {
             const targetDb = state.activeDatabase;
             if (!targetDb) return;
@@ -640,7 +689,9 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
             } else if (key === "schema") {
               openTableAction(name, "schema");
             } else if (key === "query") {
-              state.queryText = buildSampleQuery(name);
+              const q = buildSampleQuery(name);
+              getActiveQueryTab(state).query = q;
+              state.queryText = q;
               openTableAction(name, "query");
             } else if (key === "copy-name") {
               await copyText(name, "对象名称");
@@ -816,6 +867,12 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
         label: conn.readOnly !== false ? "只读" : "可写",
         variant: conn.readOnly !== false ? "success" : "warning",
       }).el);
+      if (conn.sshTunnel?.enabled) {
+        pill.appendChild(createBadge({
+          label: conn.sshTunnel.agySshServer ? `SSH:${conn.sshTunnel.agySshServer}` : "SSH 隧道",
+          variant: "brand",
+        }).el);
+      }
       topLeft.appendChild(pill);
     }
 
@@ -900,6 +957,29 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
           }
         },
       });
+
+      if (conn.type !== "redis") {
+        connActions.appendChild(createButton({
+          label: "DDL",
+          variant: "ghost",
+          size: "sm",
+          icon: "file-up",
+          tooltip: "导出当前数据库全部对象 DDL (.sql)",
+          onClick: () => openDdlDumpModal({ conn, database: state.activeDatabase }),
+        }).el);
+        connActions.appendChild(createButton({
+          label: "结构对比",
+          variant: "ghost",
+          size: "sm",
+          icon: "layers",
+          tooltip: "跨库 / 跨环境 Schema Diff 表结构差异对比",
+          onClick: () => openSchemaDiffModal({
+            connections: state.connections,
+            activeConn: conn,
+            activeDatabase: state.activeDatabase,
+          }),
+        }).el);
+      }
 
       connActions.append(testBtn.el, editBtn.el, delPop.el);
       topRight.appendChild(connActions);

@@ -31,12 +31,13 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     role TEXT,
+    phone TEXT,
     score INTEGER
   );
-  INSERT INTO users (name, role, score) VALUES
-    ('Alice', 'admin', 98),
-    ('Bob', NULL, 75),
-    ('Charlie', 'viewer', 88);
+  INSERT INTO users (name, role, phone, score) VALUES
+    ('Alice', 'admin', '13800138000', 98),
+    ('Bob', NULL, '13911112222', 75),
+    ('Charlie', 'viewer', '13799998888', 88);
 `);
 db.close();
 
@@ -154,6 +155,53 @@ try {
   assert.equal(rowCount, 3);
   assert.equal(await page.locator(".adb-null-chip").count(), 1);
 
+  // 验证敏感列自动脱敏（phone 显示为 138••••00）与一键切换「原文」
+  assert.match(await page.locator(".rui-table tbody").textContent(), /138••••00/);
+  await page.getByRole("button", { name: /脱敏\(1\)/ }).click();
+  await page.waitForFunction(() => document.querySelector(".rui-table tbody")?.textContent?.includes("13800138000"));
+  await page.getByRole("button", { name: "原文" }).click();
+  await page.waitForFunction(() => document.querySelector(".rui-table tbody")?.textContent?.includes("138••••00"));
+
+  // 验证固定首列开关与列显隐选择器
+  await page.getByRole("button", { name: "固定首列" }).click();
+  assert.ok(await page.locator(".rui-table th.adb-sticky-col").count() >= 1);
+  await page.getByRole("button", { name: "列", exact: true }).click();
+  await page.locator("#__agy_db_col_picker__").waitFor();
+  await page.locator("#__agy_db_col_picker__ label", { hasText: "role" }).click();
+  await page.waitForFunction(() => !Array.from(document.querySelectorAll(".rui-table thead th")).some((th) => th.textContent?.includes("role")));
+  await page.locator("#__agy_db_col_picker__").getByRole("button", { name: "全选/重置" }).click();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll(".rui-table thead th")).some((th) => th.textContent?.includes("role")));
+
+  // 关闭只读模式并验证可视化 CRUD（新增行 -> 双击单元格行内编辑 -> 勾选删除）
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.locator(".rui-modal").waitFor();
+  await page.locator(".rui-modal label", { hasText: "只读保护模式" }).click();
+  await page.locator(".rui-modal").getByRole("button", { name: "保存修改" }).click();
+  await page.waitForFunction(() => !document.querySelector(".rui-modal"));
+  await page.locator(".rui-table tbody tr").first().waitFor({ timeout: 5000 });
+
+  await page.getByRole("button", { name: "新增行" }).click();
+  await page.locator(".rui-modal").waitFor();
+  const insModal = page.locator(".rui-modal");
+  await insModal.locator(".adb-field", { hasText: "name" }).locator("input.rui-input").fill("Dave");
+  await insModal.locator(".adb-field", { hasText: "score" }).locator("input.rui-input").fill("66");
+  await insModal.getByRole("button", { name: "确认新增" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".rui-table tbody tr").length === 4);
+
+  // 双击 Dave 的 score 单元格（第 4 行最后一列）行内修改为 77
+  const daveScoreCell = page.locator(".rui-table tbody tr").nth(3).locator("td").last();
+  await daveScoreCell.dblclick();
+  await daveScoreCell.locator("input.adb-inline-input").fill("77");
+  await daveScoreCell.locator("input.adb-inline-input").press("Enter");
+  await page.waitForFunction(() => document.querySelectorAll(".rui-table tbody tr")[3]?.textContent?.includes("77"));
+
+  // 勾选第 4 行并批量删除
+  await page.locator(".rui-table tbody tr").nth(3).locator("td.adb-check-col input[type='checkbox']").check();
+  await page.getByRole("button", { name: /删除 \(1\)/ }).click();
+  await page.getByRole("button", { name: "确认删除" }).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "确认删除" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".rui-table tbody tr").length === 3);
+
   // 点击表头字段名应自动填入 WHERE 输入框而不触发排序
   await page.locator('.rui-table thead th .th-label[data-col-insert="true"]', { hasText: "name" }).click();
   const whereVal = await page.getByPlaceholder("WHERE 条件（如 id > 10）").inputValue();
@@ -182,17 +230,42 @@ try {
   await page.locator(".rui-descriptions").waitFor();
   assert.match(await page.locator(".adb-code-pre").textContent(), /CREATE TABLE users/);
 
-  // 切换到「查询控制台」运行只读 SQL
+  // 切换到「查询控制台」验证多标签、SQL 格式化、EXPLAIN 执行计划与只读 SQL
   await page.getByRole("tab", { name: "查询控制台" }).click();
-  await page.locator(".adb-sql-textarea").fill("SELECT COUNT(*) AS total, MAX(score) AS top_score FROM users");
-  await page.getByRole("button", { name: /执行/ }).click();
+  await page.getByRole("button", { name: "新建查询" }).click();
+  assert.equal(await page.locator(".adb-qtab").count(), 2);
+
+  await page.locator(".adb-sql-textarea").fill("select count(*) as total, max(score) as top_score from users where score > 50");
+  await page.getByRole("button", { name: "格式化" }).click();
+  const formattedSql = await page.locator(".adb-sql-textarea").inputValue();
+  assert.match(formattedSql, /SELECT[\s\S]*\nFROM users\nWHERE score > 50/);
+
+  await page.getByRole("button", { name: "执行计划" }).click();
+  await page.locator(".rui-alert--warning").waitFor({ timeout: 5000 });
+  assert.match(await page.locator(".rui-alert--warning").textContent(), /全表扫描|SCAN/);
+
+  await page.getByRole("button", { name: /执行 \(Ctrl\+Enter\)/ }).click();
   await page.locator(".adb-grid-box .rui-table tbody tr").waitFor({ timeout: 5000 });
   assert.match(await page.locator(".adb-grid-box .rui-table tbody").textContent(), /98/);
+
+  // 测试顶栏「DDL」整库导出与「结构对比」弹窗
+  await page.getByRole("button", { name: "DDL", exact: true }).click();
+  await page.locator(".rui-modal .adb-code-pre").waitFor({ timeout: 5000 });
+  assert.match(await page.locator(".rui-modal .adb-code-pre").textContent(), /CREATE TABLE users/);
+  await page.locator(".rui-modal").getByRole("button", { name: "关闭", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector(".rui-modal"));
+
+  await page.getByRole("button", { name: "结构对比" }).click();
+  await page.locator(".rui-modal").waitFor({ timeout: 5000 });
+  await page.locator(".rui-modal").getByRole("button", { name: "开始对比" }).click();
+  await page.locator(".rui-modal .adb-diff-summary").waitFor({ timeout: 5000 });
+  await page.locator(".rui-modal").getByRole("button", { name: "关闭", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector(".rui-modal"));
 
   // 切换到「历史记录」验证记录留存
   await page.getByRole("tab", { name: "历史记录" }).click();
   await page.locator(".adb-history-item").waitFor();
-  assert.match(await page.locator(".adb-history-sql").first().textContent(), /MAX\(score\)/);
+  assert.match(await page.locator(".adb-history-sql").first().textContent(), /MAX\(score\)/i);
 
   // 点击左侧表项右侧三点菜单，测试「生成查询语句」集成操作
   const usersMore = page.locator('.adb-table-item[data-table-name="users"] .adb-table-item__more');

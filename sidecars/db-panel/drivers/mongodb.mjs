@@ -1,7 +1,7 @@
 /**
  * mongodb.mjs — 基于 mongodb 官方驱动的文档数据库浏览器
  */
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 import { parseAndValidateMongoQuery } from "./safety.mjs";
 import { serializeValue, serializeRow, inferColumnsFromRows, clampPage, clampPageSize } from "./utils.mjs";
 
@@ -378,4 +378,91 @@ export async function dropDatabase(conn, { database }) {
   const client = await getClient(conn);
   await client.db(dbName).dropDatabase();
   return { ok: true, database: dbName };
+}
+
+function coerceMongoId(idVal) {
+  if (typeof idVal === "string" && /^[0-9a-fA-F]{24}$/.test(idVal)) {
+    try { return new ObjectId(idVal); } catch {}
+  }
+  return idVal;
+}
+
+export async function insertRow(conn, { database, table, row }) {
+  const dbName = database || conn.database || "test";
+  if (!table || !row || typeof row !== "object") throw new Error("缺少集合名或文档内容");
+  const client = await getClient(conn);
+  const doc = { ...row };
+  if (doc._id === "" || doc._id === undefined) delete doc._id;
+  else doc._id = coerceMongoId(doc._id);
+  const res = await client.db(dbName).collection(table).insertOne(doc);
+  return { ok: true, insertedId: serializeValue(res.insertedId) };
+}
+
+export async function updateRow(conn, { database, table, keyValues, changes }) {
+  const dbName = database || conn.database || "test";
+  if (!table || !keyValues || !("_id" in keyValues)) throw new Error("MongoDB 更新文档必须包含 _id");
+  const client = await getClient(conn);
+  const idRaw = keyValues._id;
+  const idCoerced = coerceMongoId(idRaw);
+  const filter = idCoerced !== idRaw ? { $or: [{ _id: idCoerced }, { _id: idRaw }] } : { _id: idRaw };
+  const updateDoc = { ...changes };
+  delete updateDoc._id;
+  const res = await client.db(dbName).collection(table).updateOne(filter, { $set: updateDoc });
+  return { ok: true, changes: Number(res.modifiedCount ?? 0) };
+}
+
+export async function deleteRows(conn, { database, table, rowsKeys }) {
+  const dbName = database || conn.database || "test";
+  if (!table || !Array.isArray(rowsKeys) || rowsKeys.length === 0) throw new Error("请选择至少一条文档");
+  const client = await getClient(conn);
+  const ids = [];
+  for (const kv of rowsKeys) {
+    if (kv && "_id" in kv) {
+      ids.push(kv._id);
+      const coerced = coerceMongoId(kv._id);
+      if (coerced !== kv._id) ids.push(coerced);
+    }
+  }
+  if (ids.length === 0) throw new Error("所选文档缺少 _id 字段");
+  const res = await client.db(dbName).collection(table).deleteMany({ _id: { $in: ids } });
+  return { ok: true, deletedRows: Number(res.deletedCount ?? 0) };
+}
+
+export async function explainQuery(conn, { database, query }) {
+  const verdict = parseAndValidateMongoQuery(query, { readOnly: true, allowWrite: false });
+  if (!verdict.allowed) return { ok: false, error: verdict.error || "无效的 MongoDB 查询" };
+  const q = verdict.query;
+  const started = Date.now();
+  const dbName = database || conn.database || "test";
+  const client = await getClient(conn);
+  const coll = client.db(dbName).collection(q.collection);
+  let plan;
+  if (q.op === "aggregate") {
+    plan = await coll.aggregate(Array.isArray(q.pipeline) ? q.pipeline : []).explain("executionStats");
+  } else {
+    plan = await coll.find(q.filter || {}).sort(q.sort || {}).limit(Number(q.limit) || 100).explain("executionStats");
+  }
+  const serialized = serializeRow(plan);
+  const warnings = [];
+  const jsonText = JSON.stringify(serialized);
+  if (jsonText.includes('"COLLSCAN"')) {
+    warnings.push("集合全表扫描 (COLLSCAN)：未命中索引，大集合上可能较慢");
+  }
+  const exec = serialized.executionStats || {};
+  const rows = [
+    { metric: "winningPlan", value: JSON.stringify(serialized.queryPlanner?.winningPlan || {}) },
+    { metric: "nReturned", value: exec.nReturned ?? "—" },
+    { metric: "totalDocsExamined", value: exec.totalDocsExamined ?? "—" },
+    { metric: "totalKeysExamined", value: exec.totalKeysExamined ?? "—" },
+    { metric: "executionTimeMillis", value: exec.executionTimeMillis ?? "—" },
+  ];
+  return {
+    ok: true,
+    dialect: "mongodb",
+    executionMs: Date.now() - started,
+    warnings,
+    columns: [{ key: "metric", title: "指标" }, { key: "value", title: "详情" }],
+    rows,
+    rawPlan: serialized,
+  };
 }
