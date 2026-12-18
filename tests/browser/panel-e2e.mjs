@@ -225,10 +225,35 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector(".rui-drawer"));
 
-  // 切换到「结构与索引」标签页
+  // 切换到「结构与索引」标签页，验证 DDL 查看与可视化改表（新增字段 -> 修改字段名与类型 -> 删除字段）
   await page.getByRole("tab", { name: "结构与索引" }).click();
   await page.locator(".rui-descriptions").waitFor();
   assert.match(await page.locator(".adb-code-pre").textContent(), /CREATE TABLE users/);
+
+  await page.getByRole("button", { name: "新增字段" }).click();
+  await page.locator(".rui-modal").waitFor();
+  const addColModal = page.locator(".rui-modal");
+  await addColModal.getByPlaceholder("如 status / extra_info").fill("nick");
+  await addColModal.getByRole("button", { name: "INTEGER" }).click();
+  await addColModal.getByRole("button", { name: "确认新增字段" }).click();
+  await page.waitForFunction(() => !document.querySelector(".rui-modal"));
+  await page.locator(".rui-table tbody tr", { hasText: "nick" }).waitFor({ timeout: 5000 });
+
+  const nickRow = page.locator(".rui-table tbody tr", { hasText: "nick" });
+  await nickRow.getByRole("button", { name: "修改" }).click();
+  await page.locator(".rui-modal").waitFor();
+  const modColModal = page.locator(".rui-modal");
+  await modColModal.getByPlaceholder("如 status / extra_info").fill("nickname");
+  await modColModal.getByRole("button", { name: "TEXT" }).click();
+  await modColModal.getByRole("button", { name: "确认修改字段" }).click();
+  await page.waitForFunction(() => !document.querySelector(".rui-modal"));
+  await page.locator(".rui-table tbody tr", { hasText: "nickname" }).waitFor({ timeout: 5000 });
+
+  const nicknameRow = page.locator(".rui-table tbody tr", { hasText: "nickname" });
+  await nicknameRow.locator("button").last().click();
+  await page.getByRole("button", { name: "确认删除" }).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "确认删除" }).click();
+  await page.waitForFunction(() => !document.body.textContent?.includes("nickname"));
 
   // 切换到「查询控制台」验证多标签、SQL 格式化、EXPLAIN 执行计划与只读 SQL
   await page.getByRole("tab", { name: "查询控制台" }).click();
@@ -251,7 +276,7 @@ try {
   // 测试顶栏「DDL」整库导出与「结构对比」弹窗
   await page.getByRole("button", { name: "DDL", exact: true }).click();
   await page.locator(".rui-modal .adb-code-pre").waitFor({ timeout: 5000 });
-  assert.match(await page.locator(".rui-modal .adb-code-pre").textContent(), /CREATE TABLE users/);
+  assert.match(await page.locator(".rui-modal .adb-code-pre").textContent(), /CREATE TABLE "?users"?/);
   await page.locator(".rui-modal").getByRole("button", { name: "关闭", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector(".rui-modal"));
 
@@ -264,7 +289,7 @@ try {
 
   // 切换到「历史记录」验证记录留存
   await page.getByRole("tab", { name: "历史记录" }).click();
-  await page.locator(".adb-history-item").waitFor();
+  await page.locator(".adb-history-item").first().waitFor();
   assert.match(await page.locator(".adb-history-sql").first().textContent(), /MAX\(score\)/i);
 
   // 点击左侧表项右侧三点菜单，测试「生成查询语句」集成操作

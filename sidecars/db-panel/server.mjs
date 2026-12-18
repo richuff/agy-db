@@ -759,6 +759,43 @@ async function handleHttpRequest(req, res) {
       return json(res, result);
     }
 
+    if (p === "/api/db/alter-table" && method === "POST") {
+      const b = await readBody(req);
+      const conn = await resolveConnFromRequest(b);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止修改表结构；请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const { driver } = getDriver(conn.type);
+      if (typeof driver.alterTable !== "function") {
+        return json(res, { ok: false, error: `当前驱动 (${conn.type}) 不支持 ALTER TABLE 修改字段` }, 400);
+      }
+      const result = await driver.alterTable(conn, {
+        database: b.database,
+        table: b.table,
+        action: b.action,
+        column: b.column,
+        newName: b.newName,
+        type: b.type,
+        nullable: b.nullable,
+        defaultValue: b.defaultValue,
+        hasDefault: Boolean(b.hasDefault),
+        comment: b.comment,
+      });
+      pushHistory({
+        connection: conn.name,
+        type: conn.type,
+        database: b.database || conn.database || "",
+        query: String(result.sql || `ALTER TABLE ${b.table}`).slice(0, 2000),
+        rowCount: 0,
+        executionMs: 0,
+        readOnly: false,
+        source: b.source || "ui",
+        ok: true,
+      });
+      audit({ action: "db-alter-table", connection: conn.name, type: conn.type, table: b.table, subAction: b.action, column: b.column || b.newName, ok: true });
+      return json(res, result);
+    }
+
     if (p === "/api/db/redis/set" && method === "POST") {
       const b = await readBody(req);
       const conn = await resolveConnFromRequest(b);

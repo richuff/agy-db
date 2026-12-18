@@ -4077,7 +4077,261 @@
   }
 
   // src/panel/views/structure.ts
-  function renderStructureView(container, state) {
+  var TYPE_PRESETS = {
+    sqlite: ["TEXT", "INTEGER", "REAL", "BLOB", "NUMERIC", "DATETIME", "BOOLEAN"],
+    mysql: ["VARCHAR(255)", "INT", "BIGINT", "TEXT", "DECIMAL(10,2)", "TINYINT(1)", "DATETIME", "TIMESTAMP", "JSON"],
+    postgres: ["VARCHAR(255)", "TEXT", "INTEGER", "BIGINT", "NUMERIC(10,2)", "BOOLEAN", "TIMESTAMPTZ", "JSONB", "UUID"]
+  };
+  function quotePreviewIdent(name, driver) {
+    if (driver === "mysql") return `\`${name.replace(/`/g, "``")}\``;
+    return `"${name.replace(/"/g, '""')}"`;
+  }
+  function buildSqlPreview(opts) {
+    const qt = quotePreviewIdent(opts.table, opts.driver);
+    const qc = quotePreviewIdent(opts.colName || "new_col", opts.driver);
+    const tp = opts.colType.trim() || "TEXT";
+    const nullSql = opts.nullable ? "NULL" : "NOT NULL";
+    const defSql = opts.hasDefault && opts.defaultVal.trim() !== "" ? ` DEFAULT ${/^-?\d+(?:\.\d+)?$/.test(opts.defaultVal.trim()) || /^(?:CURRENT_TIMESTAMP|NULL|TRUE|FALSE)$/i.test(opts.defaultVal.trim()) ? opts.defaultVal.trim() : `'${opts.defaultVal.trim().replace(/'/g, "''")}'`}` : "";
+    if (opts.mode === "add") {
+      const cmt = opts.driver === "mysql" && opts.comment.trim() ? ` COMMENT '${opts.comment.trim().replace(/'/g, "''")}'` : "";
+      return `ALTER TABLE ${qt} ADD COLUMN ${qc} ${tp} ${nullSql}${defSql}${cmt};`;
+    }
+    const oldQc = quotePreviewIdent(opts.origName || opts.colName, opts.driver);
+    if (opts.driver === "mysql") {
+      const cmt = opts.comment.trim() ? ` COMMENT '${opts.comment.trim().replace(/'/g, "''")}'` : "";
+      if (opts.origName && opts.colName !== opts.origName) {
+        return `ALTER TABLE ${qt} CHANGE COLUMN ${oldQc} ${qc} ${tp} ${nullSql}${defSql}${cmt};`;
+      }
+      return `ALTER TABLE ${qt} MODIFY COLUMN ${qc} ${tp} ${nullSql}${defSql}${cmt};`;
+    }
+    if (opts.driver === "postgres") {
+      const stmts = [];
+      if (opts.origName && opts.colName !== opts.origName) {
+        stmts.push(`ALTER TABLE ${qt} RENAME COLUMN ${oldQc} TO ${qc};`);
+      }
+      stmts.push(`ALTER TABLE ${qt} ALTER COLUMN ${qc} TYPE ${tp} USING ${qc}::${tp};`);
+      stmts.push(`ALTER TABLE ${qt} ALTER COLUMN ${qc} ${opts.nullable ? "DROP NOT NULL" : "SET NOT NULL"};`);
+      if (opts.hasDefault) {
+        stmts.push(
+          opts.defaultVal.trim() === "" ? `ALTER TABLE ${qt} ALTER COLUMN ${qc} DROP DEFAULT;` : `ALTER TABLE ${qt} ALTER COLUMN ${qc} SET DEFAULT ${opts.defaultVal.trim()};`
+        );
+      }
+      return stmts.join("\n");
+    }
+    return `-- SQLite \u5C06\u5728\u5B89\u5168\u4E8B\u52A1\u4E2D\u91CD\u5EFA\u8868\u5E76\u66F4\u65B0 ${oldQc} -> ${qc} (${tp} ${nullSql}${defSql})`;
+  }
+  function openAlterColumnModal(opts) {
+    const isModify = opts.mode === "modify" && Boolean(opts.column);
+    const orig = opts.column;
+    const driver = opts.conn.type;
+    let colName = orig?.name || "";
+    let colType = orig?.type || (driver === "sqlite" ? "TEXT" : "VARCHAR(255)");
+    let nullable = orig ? orig.nullable !== false : true;
+    let defaultVal = orig?.defaultValue != null ? String(orig.defaultValue) : "";
+    let hasDefault = orig?.defaultValue != null;
+    let commentVal = orig?.comment || "";
+    const wrap = document.createElement("div");
+    wrap.className = "adb-portal-scope";
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "12px";
+    const statusHost = document.createElement("div");
+    const formGrid = document.createElement("div");
+    formGrid.className = "adb-form-grid";
+    const previewPre = document.createElement("pre");
+    previewPre.className = "adb-code-pre";
+    previewPre.style.maxHeight = "120px";
+    const updatePreview = () => {
+      previewPre.textContent = buildSqlPreview({
+        driver,
+        table: opts.table,
+        mode: opts.mode,
+        origName: orig?.name,
+        colName: colName.trim(),
+        colType,
+        nullable,
+        hasDefault,
+        defaultVal,
+        comment: commentVal
+      });
+    };
+    const nameField = document.createElement("div");
+    nameField.className = "adb-field";
+    const nameLbl = document.createElement("label");
+    nameLbl.textContent = isModify ? "\u5B57\u6BB5\u540D\u79F0\uFF08\u53EF\u91CD\u547D\u540D\uFF09" : "\u65B0\u5B57\u6BB5\u540D\u79F0";
+    const nameInput = createInput({
+      value: colName,
+      placeholder: "\u5982 status / extra_info",
+      onInput: (v) => {
+        colName = v;
+        updatePreview();
+      }
+    });
+    nameField.append(nameLbl, nameInput.el);
+    const typeField = document.createElement("div");
+    typeField.className = "adb-field";
+    const typeLbl = document.createElement("label");
+    typeLbl.textContent = "\u6570\u636E\u7C7B\u578B";
+    const typeInput = createInput({
+      value: colType,
+      placeholder: "\u5982 VARCHAR(255) / BIGINT / TEXT",
+      onInput: (v) => {
+        colType = v;
+        updatePreview();
+      }
+    });
+    typeField.append(typeLbl, typeInput.el);
+    const presetField = document.createElement("div");
+    presetField.className = "adb-field adb-field--full";
+    const presetLbl = document.createElement("label");
+    presetLbl.textContent = "\u5E38\u7528\u7C7B\u578B\u5FEB\u6377\u586B\u5145";
+    const presetBar = document.createElement("div");
+    presetBar.style.display = "flex";
+    presetBar.style.flexWrap = "wrap";
+    presetBar.style.gap = "6px";
+    const presets = TYPE_PRESETS[driver === "mysql" || driver === "postgres" ? driver : "sqlite"];
+    for (const p of presets) {
+      presetBar.appendChild(createButton({
+        label: p,
+        variant: "soft",
+        size: "sm",
+        onClick: () => {
+          colType = p;
+          typeInput.setValue(p);
+          updatePreview();
+        }
+      }).el);
+    }
+    presetField.append(presetLbl, presetBar);
+    const nullField = document.createElement("div");
+    nullField.className = "adb-field";
+    const nullLbl = document.createElement("label");
+    nullLbl.textContent = "\u7A7A\u503C\u7EA6\u675F";
+    const nullCb = createCheckbox({
+      checked: nullable,
+      label: "\u5141\u8BB8 NULL",
+      onChange: (checked) => {
+        nullable = checked;
+        updatePreview();
+      }
+    });
+    nullField.append(nullLbl, nullCb.el);
+    const defField = document.createElement("div");
+    defField.className = "adb-field";
+    const defHead = document.createElement("div");
+    defHead.style.display = "flex";
+    defHead.style.alignItems = "center";
+    defHead.style.justifyContent = "space-between";
+    const defLbl = document.createElement("label");
+    defLbl.textContent = "\u9ED8\u8BA4\u503C";
+    const defCb = createCheckbox({
+      checked: hasDefault,
+      label: "\u542F\u7528\u9ED8\u8BA4\u503C",
+      onChange: (checked) => {
+        hasDefault = checked;
+        updatePreview();
+      }
+    });
+    defHead.append(defLbl, defCb.el);
+    const defInput = createInput({
+      value: defaultVal,
+      placeholder: "\u5982 0 / 'pending' / CURRENT_TIMESTAMP",
+      onInput: (v) => {
+        defaultVal = v;
+        if (v !== "" && !hasDefault) {
+          hasDefault = true;
+          defCb.setChecked(true);
+        }
+        updatePreview();
+      }
+    });
+    defField.append(defHead, defInput.el);
+    formGrid.append(nameField, typeField, presetField, nullField, defField);
+    if (driver === "mysql" || driver === "postgres") {
+      const cmtField = document.createElement("div");
+      cmtField.className = "adb-field adb-field--full";
+      const cmtLbl = document.createElement("label");
+      cmtLbl.textContent = "\u5B57\u6BB5\u6CE8\u91CA\uFF08\u53EF\u9009\uFF09";
+      const cmtInput = createInput({
+        value: commentVal,
+        placeholder: "\u5B57\u6BB5\u4E1A\u52A1\u8BF4\u660E",
+        onInput: (v) => {
+          commentVal = v;
+          updatePreview();
+        }
+      });
+      cmtField.append(cmtLbl, cmtInput.el);
+      formGrid.appendChild(cmtField);
+    }
+    const sqlLbl = document.createElement("div");
+    sqlLbl.style.fontSize = "12px";
+    sqlLbl.style.fontWeight = "600";
+    sqlLbl.style.color = "var(--rui-text-secondary)";
+    sqlLbl.textContent = "\u5C06\u6267\u884C\u7684 DDL \u9884\u89C8";
+    updatePreview();
+    wrap.append(statusHost, formGrid, sqlLbl, previewPre);
+    const footer = document.createElement("div");
+    footer.style.display = "flex";
+    footer.style.gap = "8px";
+    footer.appendChild(createButton({ label: "\u53D6\u6D88", variant: "secondary", size: "sm", onClick: () => modal.close() }).el);
+    const submitBtn = createButton({
+      label: isModify ? "\u786E\u8BA4\u4FEE\u6539\u5B57\u6BB5" : "\u786E\u8BA4\u65B0\u589E\u5B57\u6BB5",
+      variant: "primary",
+      size: "sm",
+      icon: "check",
+      onClick: async () => {
+        const nextName = colName.trim();
+        if (!nextName) {
+          statusHost.innerHTML = "";
+          statusHost.appendChild(createAlert({ type: "error", title: "\u8BF7\u586B\u5199\u5B57\u6BB5\u540D\u79F0" }).el);
+          return;
+        }
+        if (!colType.trim()) {
+          statusHost.innerHTML = "";
+          statusHost.appendChild(createAlert({ type: "error", title: "\u8BF7\u586B\u5199\u6570\u636E\u7C7B\u578B" }).el);
+          return;
+        }
+        submitBtn.setLoading(true, "\u6267\u884C\u4E2D...");
+        try {
+          await apiRequest("POST", "/api/db/alter-table", {
+            connection: opts.conn.id,
+            database: opts.database || void 0,
+            table: opts.table,
+            action: isModify ? "modify" : "add",
+            column: isModify ? orig.name : nextName,
+            newName: nextName,
+            type: colType.trim(),
+            nullable,
+            defaultValue: defaultVal,
+            hasDefault,
+            comment: commentVal,
+            source: "ui"
+          });
+          toast.success(isModify ? `\u5DF2\u4FEE\u6539\u5B57\u6BB5 ${nextName}` : `\u5DF2\u65B0\u589E\u5B57\u6BB5 ${nextName}`);
+          modal.close();
+          opts.onSuccess();
+        } catch (err) {
+          statusHost.innerHTML = "";
+          statusHost.appendChild(createAlert({
+            type: "error",
+            title: "\u4FEE\u6539\u8868\u7ED3\u6784\u5931\u8D25",
+            description: err.message
+          }).el);
+        } finally {
+          submitBtn.setLoading(false, isModify ? "\u786E\u8BA4\u4FEE\u6539\u5B57\u6BB5" : "\u786E\u8BA4\u65B0\u589E\u5B57\u6BB5");
+        }
+      }
+    });
+    footer.appendChild(submitBtn.el);
+    const modal = createModal({
+      title: isModify ? `\u4FEE\u6539\u5B57\u6BB5 \xB7 ${opts.table}.${orig.name}` : `\u65B0\u589E\u5B57\u6BB5 \xB7 ${opts.table}`,
+      content: wrap,
+      footer,
+      closeOnBackdrop: false
+    });
+    modal.open();
+  }
+  function renderStructureView(container, state, actions) {
     container.innerHTML = "";
     if (state.schemaError || state.previewError) {
       container.appendChild(createAlert({
@@ -4111,6 +4365,11 @@
       container.appendChild(createEmpty({ icon: "layers", description: "\u6682\u65E0\u7ED3\u6784\u4FE1\u606F" }).el);
       return;
     }
+    const conn = actions?.activeConn || null;
+    const canAlter = Boolean(
+      conn && (conn.type === "sqlite" || conn.type === "mysql" || conn.type === "postgres") && info.kind !== "view"
+    );
+    const isReadOnly = conn ? conn.readOnly !== false : true;
     const scroll = document.createElement("div");
     scroll.className = "adb-scroll-pane";
     const stats = info.stats || {};
@@ -4132,7 +4391,8 @@
       columns: 3,
       items: descItems
     }).el);
-    const colRows = (info.columns || []).map((c) => ({
+    const rawColumns = info.columns || [];
+    const colRows = rawColumns.map((c) => ({
       name: c.name,
       type: c.type || "\u2014",
       nullable: c.nullable ? "YES" : "NO",
@@ -4151,10 +4411,84 @@
       ],
       rows: colRows,
       sortable: false,
-      emptyText: "\u65E0\u5B57\u6BB5\u5B9A\u4E49"
+      emptyText: "\u65E0\u5B57\u6BB5\u5B9A\u4E49",
+      rowActions: canAlter ? (_row, rowIdx) => {
+        const colMeta = rawColumns[rowIdx];
+        if (!colMeta) return null;
+        const actWrap = document.createElement("div");
+        actWrap.style.display = "inline-flex";
+        actWrap.style.gap = "4px";
+        actWrap.appendChild(createButton({
+          label: "\u4FEE\u6539",
+          variant: "ghost",
+          size: "sm",
+          icon: "pencil",
+          disabled: isReadOnly,
+          tooltip: isReadOnly ? "\u53EA\u8BFB\u6A21\u5F0F\u7981\u6B62\u4FEE\u6539\u5B57\u6BB5\uFF0C\u8BF7\u7F16\u8F91\u8FDE\u63A5\u5173\u95ED\u300C\u53EA\u8BFB\u4FDD\u62A4\u300D" : "\u4FEE\u6539\u5B57\u6BB5\u540D\u3001\u7C7B\u578B\u3001\u53EF\u7A7A\u6216\u9ED8\u8BA4\u503C",
+          onClick: () => openAlterColumnModal({
+            conn,
+            database: state.activeDatabase,
+            table: info.table,
+            mode: "modify",
+            column: colMeta,
+            onSuccess: () => actions?.onSchemaChanged?.()
+          })
+        }).el);
+        const delTrigger = createButton({
+          label: "",
+          variant: "ghost",
+          size: "sm",
+          icon: "trash-2",
+          disabled: isReadOnly || rawColumns.length <= 1,
+          tooltip: isReadOnly ? "\u53EA\u8BFB\u6A21\u5F0F\u7981\u6B62\u5220\u9664\u5B57\u6BB5" : "\u5220\u9664\u8BE5\u5B57\u6BB5 (DROP COLUMN)"
+        });
+        if (isReadOnly || rawColumns.length <= 1) {
+          actWrap.appendChild(delTrigger.el);
+        } else {
+          const delPop = createPopconfirm({
+            trigger: delTrigger.el,
+            title: `\u786E\u8BA4\u5220\u9664\u5B57\u6BB5\u300C${colMeta.name}\u300D\uFF1F\u8BE5\u5217\u6570\u636E\u5C06\u6C38\u4E45\u4E22\u5931\uFF01`,
+            confirmText: "\u786E\u8BA4\u5220\u9664",
+            onConfirm: async () => {
+              try {
+                await apiRequest("POST", "/api/db/alter-table", {
+                  connection: conn.id,
+                  database: state.activeDatabase || void 0,
+                  table: info.table,
+                  action: "drop",
+                  column: colMeta.name,
+                  source: "ui"
+                });
+                toast.success(`\u5DF2\u5220\u9664\u5B57\u6BB5 ${colMeta.name}`);
+                actions?.onSchemaChanged?.();
+              } catch (err) {
+                toast.error(err.message);
+              }
+            }
+          });
+          actWrap.appendChild(delPop.el);
+        }
+        return actWrap;
+      } : void 0
     });
+    const addColBtn = canAlter ? createButton({
+      label: "\u65B0\u589E\u5B57\u6BB5",
+      variant: "soft",
+      size: "sm",
+      icon: "plus",
+      disabled: isReadOnly,
+      tooltip: isReadOnly ? "\u53EA\u8BFB\u6A21\u5F0F\u7981\u6B62\u65B0\u589E\u5B57\u6BB5\uFF0C\u8BF7\u7F16\u8F91\u8FDE\u63A5\u5173\u95ED\u300C\u53EA\u8BFB\u4FDD\u62A4\u300D" : "\u5411\u5F53\u524D\u8868\u6DFB\u52A0\u65B0\u5217 (ADD COLUMN)",
+      onClick: () => openAlterColumnModal({
+        conn,
+        database: state.activeDatabase,
+        table: info.table,
+        mode: "add",
+        onSuccess: () => actions?.onSchemaChanged?.()
+      })
+    }).el : void 0;
     scroll.appendChild(createCard({
       title: `\u5B57\u6BB5\u5B9A\u4E49 (${colRows.length})`,
+      headerExtra: addColBtn,
       content: colTable
     }).el);
     if (info.indexes && info.indexes.length > 0) {
@@ -5412,7 +5746,7 @@ ${m.toUpperCase()}
 
   // src/panel/index.ts
   (() => {
-    const PANEL_VERSION = "20261218-v8";
+    const PANEL_VERSION = "20261218-v9";
     const ROOT_ID = "__agy_db_root__";
     const ITEM_ID = "__agy_db_item__";
     const STYLE_ID = "__agy_db_style__";
@@ -5697,7 +6031,15 @@ ${styles_default}`;
           }
         });
       } else if (state.activeTab === "schema") {
-        renderStructureView(mainContentHost, state);
+        renderStructureView(mainContentHost, state, {
+          activeConn: conn,
+          onSchemaChanged: () => {
+            const cacheKey = `${conn.id}:${state.activeDatabase || "default"}`;
+            delete state.schemaColumnsCache[cacheKey];
+            state.preview = null;
+            void loadSchema();
+          }
+        });
       } else if (state.activeTab === "query") {
         void ensureSchemaColumnsCache();
         renderQueryConsoleView(mainContentHost, state, conn, {

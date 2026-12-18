@@ -395,10 +395,61 @@ test("HTTP API & MCP support Row CRUD, masking, EXPLAIN, full export, DDL dump, 
 
     const listRes = await sendMcp("tools/list", {});
     const toolNames = listRes.result.tools.map((t) => t.name);
-    assert.equal(toolNames.length, 14);
+    assert.equal(toolNames.length, 15);
     assert.ok(toolNames.includes("db_explain"));
     assert.ok(toolNames.includes("db_dump_ddl"));
     assert.ok(toolNames.includes("db_schema_diff"));
+    assert.ok(toolNames.includes("db_alter_table"));
+
+    // 11. Alter table (add, modify type+rename with data preservation, drop) via HTTP & MCP
+    const altAdd = await api("POST", "/api/db/alter-table", {
+      connection: srcId,
+      table: "accounts",
+      action: "add",
+      newName: "bio",
+      type: "VARCHAR(120)",
+      nullable: true,
+    });
+    assert.equal(altAdd.status, 200);
+    assert.match(altAdd.body.sql, /ADD COLUMN "bio" VARCHAR\(120\)/);
+
+    const altMod = await api("POST", "/api/db/alter-table", {
+      connection: srcId,
+      table: "accounts",
+      action: "modify",
+      column: "bio",
+      newName: "bio_note",
+      type: "TEXT",
+      nullable: true,
+      hasDefault: true,
+      defaultValue: "n/a",
+    });
+    assert.equal(altMod.status, 200);
+
+    const descAfterMod = await api("POST", "/api/db/describe", { connection: srcId, table: "accounts" });
+    const modCol = descAfterMod.body.columns.find((c) => c.name === "bio_note");
+    assert.ok(modCol);
+    assert.equal(modCol.type, "TEXT");
+
+    const prevAfterMod = await api("POST", "/api/db/preview", { connection: srcId, table: "accounts" });
+    assert.equal(prevAfterMod.body.total, 2);
+    assert.equal(prevAfterMod.body.rows[0].username, "alice");
+
+    const badType = await api("POST", "/api/db/alter-table", {
+      connection: srcId,
+      table: "accounts",
+      action: "add",
+      newName: "evil",
+      type: "TEXT; DROP TABLE accounts",
+    });
+    assert.equal(badType.status, 500);
+
+    const mcpDropCol = await sendMcp("tools/call", {
+      name: "db_alter_table",
+      arguments: { connection: "src-sqlite", table: "accounts", action: "drop", column: "bio_note" },
+    });
+    const dropColObj = JSON.parse(mcpDropCol.result.content[0].text);
+    assert.equal(dropColObj.ok, true);
 
     const mcpPrevMasked = await sendMcp("tools/call", {
       name: "db_preview_data",
@@ -427,7 +478,7 @@ test("HTTP API & MCP support Row CRUD, masking, EXPLAIN, full export, DDL dump, 
       arguments: { connection: "src-sqlite" },
     });
     const ddlObj = JSON.parse(mcpDdl.result.content[0].text);
-    assert.match(ddlObj.ddl, /CREATE TABLE accounts/);
+    assert.match(ddlObj.ddl, /CREATE TABLE "?accounts"?/);
   } finally {
     if (mcpProc && mcpProc.exitCode === null) {
       mcpProc.kill("SIGTERM");

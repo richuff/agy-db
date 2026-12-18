@@ -287,6 +287,27 @@ function getToolDefinitions() {
       },
     },
     {
+      name: "db_alter_table",
+      description: "Alter a SQL table column (add, modify type/nullability/default, rename, or drop). Only allowed when connection readOnly is false.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          connection: { type: "string", description: "Connection name or ID" },
+          table: { type: "string", description: "Target table name" },
+          action: { type: "string", enum: ["add", "modify", "rename", "drop"], description: "Column alteration action" },
+          column: { type: "string", description: "Existing column name (or new column name for add)" },
+          newName: { type: "string", description: "New column name (for add / rename / modify)" },
+          type: { type: "string", description: "SQL data type (e.g. VARCHAR(255), INT, TEXT)" },
+          nullable: { type: "boolean", description: "Allow NULL (default true)" },
+          defaultValue: { type: ["string", "number", "null"], description: "Default value expression or literal" },
+          hasDefault: { type: "boolean", description: "Explicitly set/clear default value" },
+          comment: { type: "string", description: "Optional column comment (MySQL/PostgreSQL)" },
+          database: { type: "string", description: "Optional database name" },
+        },
+        required: ["connection", "table", "action"],
+      },
+    },
+    {
       name: "db_history",
       description: "List recent query executions recorded by agy-db.",
       inputSchema: {
@@ -534,6 +555,27 @@ async function handleToolCall(name, args = {}) {
         targetDatabase: args.targetDatabase,
       });
       if (!res.ok) throw new Error(res.error || "结构对比失败");
+      return res;
+    }
+    case "db_alter_table": {
+      if (!args.connection || !args.table || !args.action) {
+        throw new Error("缺少参数: connection、table 或 action");
+      }
+      const res = await apiRequest("POST", "/api/db/alter-table", {
+        connection: args.connection,
+        database: args.database,
+        table: args.table,
+        action: args.action,
+        column: args.column,
+        newName: args.newName,
+        type: args.type,
+        nullable: args.nullable,
+        defaultValue: args.defaultValue,
+        hasDefault: Boolean(args.hasDefault),
+        comment: args.comment,
+        source: "mcp",
+      });
+      if (!res.ok) throw new Error(res.error || "修改表结构失败");
       return res;
     }
     case "db_history": {

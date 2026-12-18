@@ -504,3 +504,29 @@ export function validateRedisCommand(rawInput, { readOnly = true, allowWrite = f
 
   return { allowed: false, error: `未纳入安全白名单的 Redis 命令: ${cmd}` };
 }
+
+const SAFE_COL_TYPE_RE = /^[A-Za-z][A-Za-z0-9_\s(),.'"-]{0,120}$/;
+
+export function validateColumnType(typeStr) {
+  const s = String(typeStr || "").trim();
+  if (!s) throw new Error("请指定字段数据类型");
+  if (!SAFE_COL_TYPE_RE.test(s)) {
+    throw new Error(`非法或不支持的数据类型表达式: ${s}`);
+  }
+  if (/;|--|\/\*|\*\/|\b(?:DROP|DELETE|TRUNCATE|INSERT|UPDATE|UNION|INTO\s+OUTFILE)\b/i.test(s)) {
+    throw new Error(`数据类型包含危险语法: ${s}`);
+  }
+  return s;
+}
+
+export function formatSqlDefaultLiteral(val, dialect = "sqlite") {
+  if (val === null) return "NULL";
+  const s = String(val).trim();
+  if (!s || /^null$/i.test(s)) return "NULL";
+  if (/^(?:CURRENT_TIMESTAMP(?:\(\d*\))?|CURRENT_DATE|CURRENT_TIME|NOW\(\)|TRUE|FALSE)$/i.test(s)) {
+    return s.toUpperCase();
+  }
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) return s;
+  if (dialect === "sqlite" && /^\(.*\)$/.test(s) && !/[;"']/.test(s)) return s;
+  return `'${s.replace(/'/g, "''")}'`;
+}

@@ -2,7 +2,7 @@
  * postgres.mjs — 基于 pg 的 PostgreSQL 驱动
  */
 import pg from "pg";
-import { validateSqlQuery, validateSafeWhereClause } from "./safety.mjs";
+import { validateSqlQuery, validateSafeWhereClause, validateColumnType, formatSqlDefaultLiteral } from "./safety.mjs";
 import { serializeRow, quoteIdent, splitPgTableName, inferColumnsFromRows, clampPage, clampPageSize } from "./utils.mjs";
 
 const { Pool } = pg;
@@ -491,4 +491,131 @@ export async function explainQuery(conn, { database, query }) {
     try { await client.query("ROLLBACK"); } catch {}
     client.release();
   }
+}
+
+export async function alterTable(conn, {
+  database,
+  table,
+  action,
+  column,
+  newName,
+  type,
+  nullable = true,
+  defaultValue,
+  hasDefault = false,
+  comment,
+}) {
+  if (!table) throw new Error("请指定表名");
+  const pool = getPool(conn, database || conn.database);
+  const meta = await getPgMeta(pool, table);
+  if (meta.kind === "view") throw new Error("视图不支持修改字段结构");
+
+  const qt = `${quoteIdent(meta.schema, "postgres")}.${quoteIdent(meta.tableName, "postgres")}`;
+  const act = String(action || "").toLowerCase();
+  const executedSqls = [];
+
+  if (act === "add") {
+    const colName = String(newName || column || "").trim();
+    if (!colName) throw new Error("请指定新字段名称");
+    const safeType = validateColumnType(type);
+    const parts = [`ALTER TABLE ${qt} ADD COLUMN ${quoteIdent(colName, "postgres")} ${safeType}`];
+    if (nullable === false) parts.push("NOT NULL");
+    if (hasDefault || (defaultValue !== undefined && defaultValue !== null && String(defaultValue).trim() !== "")) {
+      const lit = formatSqlDefaultLiteral(defaultValue, "postgres");
+      if (!(nullable === false && lit === "NULL")) parts.push(`DEFAULT ${lit}`);
+    }
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const sql = parts.join(" ");
+      await client.query(sql);
+      executedSqls.push(sql);
+      if (comment) {
+        const cSql = `COMMENT ON COLUMN ${qt}.${quoteIdent(colName, "postgres")} IS '${String(comment).replace(/'/g, "''")}'`;
+        await client.query(cSql);
+        executedSqls.push(cSql);
+      }
+      await client.query("COMMIT");
+      return { ok: true, table, action: "add", sql: executedSqls.join(";\n") };
+    } catch (err) {
+      try { await client.query("ROLLBACK"); } catch {}
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const targetCol = String(column || "").trim();
+  if (!targetCol) throw new Error("请指定目标字段名");
+  const origCol = meta.columns.find((c) => c.name === targetCol);
+  if (!origCol) throw new Error(`字段不存在: ${targetCol}`);
+
+  if (act === "drop") {
+    const sql = `ALTER TABLE ${qt} DROP COLUMN ${quoteIdent(targetCol, "postgres")}`;
+    await pool.query(sql);
+    return { ok: true, table, action: "drop", sql };
+  }
+
+  if (act === "rename") {
+    const nextName = String(newName || "").trim();
+    if (!nextName) throw new Error("请指定新的字段名");
+    if (nextName === targetCol) return { ok: true, table, action: "rename", sql: "-- 字段名未变化" };
+    const sql = `ALTER TABLE ${qt} RENAME COLUMN ${quoteIdent(targetCol, "postgres")} TO ${quoteIdent(nextName, "postgres")}`;
+    await pool.query(sql);
+    return { ok: true, table, action: "rename", sql };
+  }
+
+  if (act === "modify") {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      let curName = targetCol;
+      const nextName = String(newName || targetCol).trim();
+      if (nextName && nextName !== targetCol) {
+        const rSql = `ALTER TABLE ${qt} RENAME COLUMN ${quoteIdent(targetCol, "postgres")} TO ${quoteIdent(nextName, "postgres")}`;
+        await client.query(rSql);
+        executedSqls.push(rSql);
+        curName = nextName;
+      }
+      const qCol = quoteIdent(curName, "postgres");
+      if (type && String(type).trim().toLowerCase() !== String(origCol.type || "").trim().toLowerCase()) {
+        const safeType = validateColumnType(type);
+        const tSql = `ALTER TABLE ${qt} ALTER COLUMN ${qCol} TYPE ${safeType} USING ${qCol}::${safeType}`;
+        await client.query(tSql);
+        executedSqls.push(tSql);
+      }
+      if (nullable !== undefined && Boolean(nullable) !== origCol.nullable) {
+        const nSql = `ALTER TABLE ${qt} ALTER COLUMN ${qCol} ${nullable ? "DROP NOT NULL" : "SET NOT NULL"}`;
+        await client.query(nSql);
+        executedSqls.push(nSql);
+      }
+      if (hasDefault) {
+        const isClear = defaultValue === null || defaultValue === undefined || String(defaultValue).trim() === "";
+        const dSql = isClear
+          ? `ALTER TABLE ${qt} ALTER COLUMN ${qCol} DROP DEFAULT`
+          : `ALTER TABLE ${qt} ALTER COLUMN ${qCol} SET DEFAULT ${formatSqlDefaultLiteral(defaultValue, "postgres")}`;
+        await client.query(dSql);
+        executedSqls.push(dSql);
+      }
+      if (comment !== undefined && String(comment) !== String(origCol.comment || "")) {
+        const cSql = `COMMENT ON COLUMN ${qt}.${qCol} IS '${String(comment).replace(/'/g, "''")}'`;
+        await client.query(cSql);
+        executedSqls.push(cSql);
+      }
+      await client.query("COMMIT");
+      return {
+        ok: true,
+        table,
+        action: "modify",
+        sql: executedSqls.join(";\n") || "-- 未检测到字段定义变更",
+      };
+    } catch (err) {
+      try { await client.query("ROLLBACK"); } catch {}
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  throw new Error(`不支持的改表操作: ${action}`);
 }

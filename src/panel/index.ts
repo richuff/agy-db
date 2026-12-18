@@ -40,7 +40,7 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
 import { openDdlDumpModal, openSchemaDiffModal } from "./views/schemaTools";
 
 (() => {
-  const PANEL_VERSION = "20261218-v8";
+  const PANEL_VERSION = "20261218-v9";
   const ROOT_ID = "__agy_db_root__";
   const ITEM_ID = "__agy_db_item__";
   const STYLE_ID = "__agy_db_style__";
@@ -358,7 +358,15 @@ import { openDdlDumpModal, openSchemaDiffModal } from "./views/schemaTools";
         },
       });
     } else if (state.activeTab === "schema") {
-      renderStructureView(mainContentHost, state);
+      renderStructureView(mainContentHost, state, {
+        activeConn: conn,
+        onSchemaChanged: () => {
+          const cacheKey = `${conn.id}:${state.activeDatabase || "default"}`;
+          delete state.schemaColumnsCache[cacheKey];
+          state.preview = null;
+          void loadSchema();
+        },
+      });
     } else if (state.activeTab === "query") {
       void ensureSchemaColumnsCache();
       renderQueryConsoleView(mainContentHost, state, conn, {

@@ -4,7 +4,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-import { validateSqlQuery, validateSafeWhereClause } from "./safety.mjs";
+import { validateSqlQuery, validateSafeWhereClause, validateColumnType, formatSqlDefaultLiteral } from "./safety.mjs";
 import { serializeRow, quoteIdent, inferColumnsFromRows, clampPage, clampPageSize } from "./utils.mjs";
 
 function resolveSqlitePath(conn) {
@@ -406,6 +406,158 @@ export async function explainQuery(conn, { query }) {
       rows,
       rawPlan: rows,
     };
+  } finally {
+    db.close();
+  }
+}
+
+export async function alterTable(conn, {
+  table,
+  action,
+  column,
+  newName,
+  type,
+  nullable = true,
+  defaultValue,
+  hasDefault = false,
+}) {
+  if (!table) throw new Error("请指定表名");
+  const act = String(action || "").toLowerCase();
+  const db = openSqlite(conn, { writable: true });
+  try {
+    const meta = getSqliteMeta(db, table);
+    if (meta.kind === "view") throw new Error("视图不支持修改字段结构");
+    const qt = quoteIdent(table, "sqlite");
+
+    if (act === "add") {
+      const colName = String(newName || column || "").trim();
+      if (!colName) throw new Error("请指定新字段名称");
+      const safeType = validateColumnType(type);
+      const parts = [`ALTER TABLE ${qt} ADD COLUMN ${quoteIdent(colName, "sqlite")} ${safeType}`];
+      if (nullable === false) {
+        if (!hasDefault && (defaultValue === undefined || defaultValue === null || String(defaultValue).trim() === "")) {
+          throw new Error("SQLite 新增 NOT NULL 列必须指定默认值");
+        }
+        parts.push("NOT NULL");
+      }
+      if (hasDefault || (defaultValue !== undefined && defaultValue !== null && String(defaultValue).trim() !== "")) {
+        parts.push(`DEFAULT ${formatSqlDefaultLiteral(defaultValue, "sqlite")}`);
+      }
+      const sql = parts.join(" ");
+      db.exec(sql);
+      return { ok: true, table, action: "add", sql };
+    }
+
+    const targetCol = String(column || "").trim();
+    if (!targetCol) throw new Error("请指定目标字段名");
+    const origCol = meta.columns.find((c) => c.name === targetCol);
+    if (!origCol) throw new Error(`字段不存在: ${targetCol}`);
+
+    if (act === "drop") {
+      if (meta.columns.length <= 1) throw new Error("不能删除表中的最后一个字段");
+      const sql = `ALTER TABLE ${qt} DROP COLUMN ${quoteIdent(targetCol, "sqlite")}`;
+      db.exec(sql);
+      return { ok: true, table, action: "drop", sql };
+    }
+
+    if (act === "rename") {
+      const nextName = String(newName || "").trim();
+      if (!nextName) throw new Error("请指定新的字段名");
+      if (nextName === targetCol) return { ok: true, table, action: "rename", sql: "-- 字段名未变化" };
+      const sql = `ALTER TABLE ${qt} RENAME COLUMN ${quoteIdent(targetCol, "sqlite")} TO ${quoteIdent(nextName, "sqlite")}`;
+      db.exec(sql);
+      return { ok: true, table, action: "rename", sql };
+    }
+
+    if (act === "modify") {
+      const nextName = String(newName || targetCol).trim();
+      const nextType = type ? validateColumnType(type) : origCol.type;
+      const nextNullable = nullable !== undefined ? Boolean(nullable) : origCol.nullable;
+      const nextDefault = hasDefault
+        ? (defaultValue === null || defaultValue === undefined || String(defaultValue).trim() === "" ? null : formatSqlDefaultLiteral(defaultValue, "sqlite"))
+        : origCol.defaultValue;
+
+      const onlyRename =
+        nextName !== targetCol &&
+        nextType.toLowerCase() === String(origCol.type || "").toLowerCase() &&
+        nextNullable === origCol.nullable &&
+        String(nextDefault ?? "") === String(origCol.defaultValue ?? "");
+
+      if (onlyRename) {
+        const sql = `ALTER TABLE ${qt} RENAME COLUMN ${quoteIdent(targetCol, "sqlite")} TO ${quoteIdent(nextName, "sqlite")}`;
+        db.exec(sql);
+        return { ok: true, table, action: "modify", sql };
+      }
+
+      // SQLite 不支持直接 ALTER COLUMN TYPE/CONSTRAINT，使用事务重建表
+      const pkCols = meta.columns.filter((c) => c.pk).sort((a, b) => (a.pkOrder || 0) - (b.pkOrder || 0));
+      const singlePk = pkCols.length === 1;
+      const idxSqls = db.prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL"
+      ).all(table);
+
+      const tmpName = `__agy_alter_${table}_${Date.now()}`;
+      const qTmp = quoteIdent(tmpName, "sqlite");
+
+      const colDefs = meta.columns.map((c) => {
+        const isTarget = c.name === targetCol;
+        const cName = isTarget ? nextName : c.name;
+        const cType = isTarget ? nextType : c.type;
+        const cNullable = isTarget ? nextNullable : c.nullable;
+        const cDefault = isTarget ? nextDefault : c.defaultValue;
+        const defParts = [quoteIdent(cName, "sqlite"), cType || "TEXT"];
+        if (singlePk && c.pk) defParts.push("PRIMARY KEY");
+        if (!cNullable && !(singlePk && c.pk)) defParts.push("NOT NULL");
+        if (cDefault !== null && cDefault !== undefined && String(cDefault) !== "") {
+          defParts.push(`DEFAULT ${cDefault}`);
+        }
+        return defParts.join(" ");
+      });
+
+      if (pkCols.length > 1) {
+        const pkList = pkCols.map((c) => quoteIdent(c.name === targetCol ? nextName : c.name, "sqlite")).join(", ");
+        colDefs.push(`PRIMARY KEY (${pkList})`);
+      }
+
+      const createSql = `CREATE TABLE ${qTmp} (${colDefs.join(", ")})`;
+      const newColsList = meta.columns.map((c) => quoteIdent(c.name === targetCol ? nextName : c.name, "sqlite")).join(", ");
+      const oldColsList = meta.columns.map((c) => quoteIdent(c.name, "sqlite")).join(", ");
+      const copySql = `INSERT INTO ${qTmp} (${newColsList}) SELECT ${oldColsList} FROM ${qt}`;
+      const dropSql = `DROP TABLE ${qt}`;
+      const renameSql = `ALTER TABLE ${qTmp} RENAME TO ${qt}`;
+
+      db.exec("PRAGMA foreign_keys = OFF");
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        db.exec(createSql);
+        db.exec(copySql);
+        db.exec(dropSql);
+        db.exec(renameSql);
+        for (const idx of idxSqls) {
+          let idxSql = String(idx.sql || "");
+          if (nextName !== targetCol) {
+            const escapedOld = targetCol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            idxSql = idxSql.replace(new RegExp(`(["'\`]?)\\b${escapedOld}\\b\\1`, "g"), quoteIdent(nextName, "sqlite"));
+          }
+          db.exec(idxSql);
+        }
+        db.exec("COMMIT");
+      } catch (err) {
+        try { db.exec("ROLLBACK"); } catch {}
+        throw err;
+      } finally {
+        try { db.exec("PRAGMA foreign_keys = ON"); } catch {}
+      }
+
+      return {
+        ok: true,
+        table,
+        action: "modify",
+        sql: [createSql, copySql, dropSql, renameSql].join(";\n"),
+      };
+    }
+
+    throw new Error(`不支持的改表操作: ${action}`);
   } finally {
     db.close();
   }

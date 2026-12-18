@@ -33,4 +33,5 @@ Provides a Richuff UI database viewer mounted under Antigravity's Plugins sideba
 - `db_explain`: `{ connection, query, database?, maxOutputChars? }`
 - `db_dump_ddl`: `{ connection, database?, search?, maxOutputChars? }`
 - `db_schema_diff`: `{ sourceConnection, sourceDatabase?, targetConnection, targetDatabase?, maxOutputChars? }`
+- `db_alter_table`: `{ connection, table, action: "add"|"modify"|"rename"|"drop", column?, newName?, type?, nullable?, defaultValue?, hasDefault?, comment?, database? }`
 - `db_history`: `{ limit?, connection? }`

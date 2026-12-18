@@ -2,7 +2,7 @@
  * mysql.mjs — 基于 mysql2/promise 的 MySQL / MariaDB 驱动
  */
 import mysql from "mysql2/promise";
-import { validateSqlQuery, validateSafeWhereClause } from "./safety.mjs";
+import { validateSqlQuery, validateSafeWhereClause, validateColumnType, formatSqlDefaultLiteral } from "./safety.mjs";
 import { serializeRow, quoteIdent, inferColumnsFromRows, clampPage, clampPageSize } from "./utils.mjs";
 
 const poolCache = new Map();
@@ -484,4 +484,87 @@ export async function explainQuery(conn, { database, query }) {
     rows,
     rawPlan,
   };
+}
+
+export async function alterTable(conn, {
+  database,
+  table,
+  action,
+  column,
+  newName,
+  type,
+  nullable = true,
+  defaultValue,
+  hasDefault = false,
+  comment = "",
+}) {
+  const dbName = database || conn.database;
+  if (!dbName || !table) throw new Error("请指定数据库与表名");
+  const pool = getPool(conn, dbName);
+  const meta = await getMysqlMeta(pool, dbName, table);
+  if (meta.kind === "view") throw new Error("视图不支持修改字段结构");
+
+  const qt = `${quoteIdent(dbName, "mysql")}.${quoteIdent(table, "mysql")}`;
+  const act = String(action || "").toLowerCase();
+
+  const buildColSpec = (colType, isNullable, hasDef, defVal, colComment) => {
+    const safeType = validateColumnType(colType);
+    const parts = [safeType, isNullable === false ? "NOT NULL" : "NULL"];
+    if (hasDef || (defVal !== undefined && defVal !== null && String(defVal).trim() !== "")) {
+      const lit = formatSqlDefaultLiteral(defVal, "mysql");
+      if (!(isNullable === false && lit === "NULL")) {
+        parts.push(`DEFAULT ${lit}`);
+      }
+    }
+    if (colComment) {
+      parts.push(`COMMENT '${String(colComment).replace(/'/g, "''")}'`);
+    }
+    return parts.join(" ");
+  };
+
+  if (act === "add") {
+    const colName = String(newName || column || "").trim();
+    if (!colName) throw new Error("请指定新字段名称");
+    const spec = buildColSpec(type, nullable, hasDefault, defaultValue, comment);
+    const sql = `ALTER TABLE ${qt} ADD COLUMN ${quoteIdent(colName, "mysql")} ${spec}`;
+    await pool.query(sql);
+    return { ok: true, database: dbName, table, action: "add", sql };
+  }
+
+  const targetCol = String(column || "").trim();
+  if (!targetCol) throw new Error("请指定目标字段名");
+  const origCol = meta.columns.find((c) => c.name === targetCol);
+  if (!origCol) throw new Error(`字段不存在: ${targetCol}`);
+
+  if (act === "drop") {
+    const sql = `ALTER TABLE ${qt} DROP COLUMN ${quoteIdent(targetCol, "mysql")}`;
+    await pool.query(sql);
+    return { ok: true, database: dbName, table, action: "drop", sql };
+  }
+
+  if (act === "rename") {
+    const nextName = String(newName || "").trim();
+    if (!nextName) throw new Error("请指定新的字段名");
+    const sql = `ALTER TABLE ${qt} RENAME COLUMN ${quoteIdent(targetCol, "mysql")} TO ${quoteIdent(nextName, "mysql")}`;
+    await pool.query(sql);
+    return { ok: true, database: dbName, table, action: "rename", sql };
+  }
+
+  if (act === "modify") {
+    const nextName = String(newName || targetCol).trim();
+    const spec = buildColSpec(
+      type || origCol.type,
+      nullable !== undefined ? nullable : origCol.nullable,
+      hasDefault,
+      hasDefault ? defaultValue : origCol.defaultValue,
+      comment !== undefined ? comment : origCol.comment,
+    );
+    const sql = nextName !== targetCol
+      ? `ALTER TABLE ${qt} CHANGE COLUMN ${quoteIdent(targetCol, "mysql")} ${quoteIdent(nextName, "mysql")} ${spec}`
+      : `ALTER TABLE ${qt} MODIFY COLUMN ${quoteIdent(targetCol, "mysql")} ${spec}`;
+    await pool.query(sql);
+    return { ok: true, database: dbName, table, action: "modify", sql };
+  }
+
+  throw new Error(`不支持的改表操作: ${action}`);
 }
