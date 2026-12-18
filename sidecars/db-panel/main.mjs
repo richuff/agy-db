@@ -200,25 +200,34 @@ class Cdp {
 }
 
 let cdp = null;
-let sessionId = null;
+let sessions = new Map(); // targetId -> sessionId
 let failures = 0;
 
 async function ensureConnection(port) {
-  if (cdp && cdp.ws && cdp.ws.readyState === 1 && sessionId) return;
-  if (cdp) cdp.close();
-
-  const ver = await fetchJson(`http://127.0.0.1:${port}/json/version`);
-  cdp = new Cdp(ver.webSocketDebuggerUrl);
-  await cdp.connect();
+  if (!cdp || !cdp.ws || cdp.ws.readyState !== 1) {
+    if (cdp) cdp.close();
+    sessions.clear();
+    const ver = await fetchJson(`http://127.0.0.1:${port}/json/version`);
+    cdp = new Cdp(ver.webSocketDebuggerUrl);
+    await cdp.connect();
+  }
 
   const targets = await fetchJson(`http://127.0.0.1:${port}/json/list`);
-  const page = targets.find((t) => t.type === "page" && /antigravity/i.test(t.title || ""))
-    || targets.find((t) => t.type === "page");
-  if (!page) throw new Error("没有可用页面");
+  const pages = targets.filter((t) => t.type === "page" && /antigravity/i.test(t.title || ""));
+  const list = pages.length > 0 ? pages : targets.filter((t) => t.type === "page").slice(0, 1);
+  if (list.length === 0) throw new Error("没有可用页面");
 
-  const att = await cdp.send("Target.attachToTarget", { targetId: page.id, flatten: true });
-  sessionId = att.sessionId;
-  LOG("已附加页面:", (page.title || "").slice(0, 40));
+  const activeIds = new Set(list.map((p) => p.id));
+  for (const tid of [...sessions.keys()]) {
+    if (!activeIds.has(tid)) sessions.delete(tid);
+  }
+  for (const page of list) {
+    if (!sessions.has(page.id)) {
+      const att = await cdp.send("Target.attachToTarget", { targetId: page.id, flatten: true });
+      sessions.set(page.id, att.sessionId);
+      LOG("已附加页面:", (page.title || "").slice(0, 40));
+    }
+  }
 }
 
 let cachedScript = "";
@@ -254,49 +263,57 @@ async function tick() {
     await ensureConnection(port);
 
     const { port: apiPort, token: apiToken } = readApiConfig();
+    let allHealthy = sessions.size > 0;
 
-    if (version) {
-      try {
-        const probeExpr = `window.__agy_db_ver === "${version}" && window.__AGY_DB_PORT__ === ${apiPort} && window.__AGY_DB_TOKEN__ === ${JSON.stringify(apiToken)} && !!document.getElementById("__agy_db_item__")`;
-        const probeRes = await cdp.send("Runtime.evaluate", {
-          expression: probeExpr,
-          returnByValue: true,
-          awaitPromise: false,
-        }, sessionId);
-        if (probeRes?.result?.value === true) {
-          isHealthy = true;
+    for (const [tid, sid] of [...sessions.entries()]) {
+      let pageHealthy = false;
+      if (version) {
+        try {
+          const probeExpr = `window.__agy_db_ver === "${version}" && window.__AGY_DB_PORT__ === ${apiPort} && window.__AGY_DB_TOKEN__ === ${JSON.stringify(apiToken)} && !!document.getElementById("__agy_db_item__")`;
+          const probeRes = await cdp.send("Runtime.evaluate", {
+            expression: probeExpr,
+            returnByValue: true,
+            awaitPromise: false,
+          }, sid);
+          if (probeRes?.result?.value === true) {
+            pageHealthy = true;
+          }
+        } catch {
+          sessions.delete(tid);
         }
-      } catch {}
+      }
+      if (pageHealthy) continue;
+      allHealthy = false;
+
+      const r = await cdp.send("Runtime.evaluate", {
+        expression: `window.__AGY_DB_PORT__ = ${apiPort}; window.__AGY_DB_TOKEN__ = ${JSON.stringify(apiToken)};\n` + script,
+        returnByValue: true,
+        awaitPromise: false,
+      }, sid);
+
+      if (r.exceptionDetails) {
+        const d = r.exceptionDetails;
+        LOG("注入异常:", d.exception?.description || d.text);
+        failures++;
+      } else {
+        if (r.result?.value && r.result.value !== "already-injected") {
+          LOG("面板已注入:", r.result.value);
+        }
+        failures = 0;
+      }
     }
 
-    if (isHealthy) {
+    if (allHealthy) {
       failures = 0;
       setTimeout(tick, 15000);
       return;
-    }
-
-    const r = await cdp.send("Runtime.evaluate", {
-      expression: `window.__AGY_DB_PORT__ = ${apiPort}; window.__AGY_DB_TOKEN__ = ${JSON.stringify(apiToken)};\n` + script,
-      returnByValue: true,
-      awaitPromise: false,
-    }, sessionId);
-
-    if (r.exceptionDetails) {
-      const d = r.exceptionDetails;
-      LOG("注入异常:", d.exception?.description || d.text);
-      failures++;
-    } else {
-      if (r.result?.value && r.result.value !== "already-injected") {
-        LOG("面板已注入:", r.result.value);
-      }
-      failures = 0;
     }
   } catch (e) {
     failures++;
     LOG("tick 失败:", e.message);
     if (cdp) cdp.close();
     cdp = null;
-    sessionId = null;
+    sessions.clear();
   }
 
   const delay = failures > 0 ? Math.min(3000 + failures * 1000, 12000) : 4000;
