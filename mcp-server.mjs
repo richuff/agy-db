@@ -128,33 +128,65 @@ function getToolDefinitions() {
     },
     {
       name: "db_list_tables",
-      description: "List tables/views (SQL), collections (MongoDB), or scanned keys (Redis) in a connection/database.",
+      description: "List tables/views (SQL), collections (MongoDB), or scanned keys (Redis). Pass namesOnly:true for minimal tokens.",
       inputSchema: {
         type: "object",
         properties: {
           connection: { type: "string", description: "Connection name or ID" },
           database: { type: "string", description: "Optional database name or Redis DB index" },
           search: { type: "string", description: "Optional table/collection/key pattern filter" },
+          namesOnly: { type: "boolean", description: "Return only object names array to save tokens (default false)" },
+          limit: { type: "number", description: "Max items to return (default 100)" },
+        },
+        required: ["connection"],
+      },
+    },
+    {
+      name: "db_schema_overview",
+      description: "Token-efficient one-shot schema map of a database: returns compact 'col(type PK)' lists for up to 80 tables/collections in a single call instead of 1+N round-trips.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          connection: { type: "string", description: "Connection name or ID" },
+          database: { type: "string", description: "Optional database name" },
+          search: { type: "string", description: "Optional table name filter" },
+          limit: { type: "number", description: "Max tables to inspect (default 30, max 80)" },
+          includeCounts: { type: "boolean", description: "Include row counts (default false for speed)" },
         },
         required: ["connection"],
       },
     },
     {
       name: "db_describe_table",
-      description: "Inspect columns, data types, keys, indexes, DDL (SQL), inferred schema (MongoDB), or key metadata (Redis).",
+      description: "Inspect columns, types, keys, and indexes. Compact by default (omits verbose DDL unless compact:false).",
       inputSchema: {
         type: "object",
         properties: {
           connection: { type: "string", description: "Connection name or ID" },
           table: { type: "string", description: "Table, collection, or Redis key name" },
           database: { type: "string", description: "Optional database name" },
+          compact: { type: "boolean", description: "Return compact column/index summary (default true)" },
+        },
+        required: ["connection", "table"],
+      },
+    },
+    {
+      name: "db_quick_stats",
+      description: "Compute row count and per-column null/distinct/min/max stats without fetching raw rows (huge token saver).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          connection: { type: "string", description: "Connection name or ID" },
+          table: { type: "string", description: "Table, collection, or Redis key name" },
+          database: { type: "string", description: "Optional database name" },
+          columns: { type: "array", items: { type: "string" }, description: "Up to 8 columns to profile for nulls/distinct/min/max" },
         },
         required: ["connection", "table"],
       },
     },
     {
       name: "db_preview_data",
-      description: "Paginated browse of table rows, MongoDB documents, or Redis keys/values.",
+      description: "Paginated browse of table rows, MongoDB documents, or Redis keys/values. Returns columnar compact format by default.",
       inputSchema: {
         type: "object",
         properties: {
@@ -162,29 +194,50 @@ function getToolDefinitions() {
           table: { type: "string", description: "Table, collection, or Redis key / pattern (e.g. '*')" },
           database: { type: "string", description: "Optional database name" },
           page: { type: "number", description: "1-based page number (default 1)" },
-          pageSize: { type: "number", description: "Rows per page (default 25, max 200)" },
+          pageSize: { type: "number", description: "Rows per page (default 20, max 200)" },
           search: { type: "string", description: "Keyword filter" },
           where: { type: "string", description: "Optional SQL WHERE expression or MongoDB filter JSON" },
           sortBy: { type: "string", description: "Column/field to sort by" },
           sortDir: { type: "string", enum: ["asc", "desc"] },
+          compact: { type: "boolean", description: "Columnar compact output without repeated keys (default true)" },
+          maxCellChars: { type: "number", description: "Truncate long cell values beyond N chars (default 200)" },
         },
         required: ["connection", "table"],
       },
     },
     {
       name: "db_query",
-      description: "Execute a single read-only SQL query, MongoDB JSON command, or Redis read command. Read-only by default; controlled writes require connection readOnly=false and allowWrite=true.",
+      description: "Execute a single read-only SQL query, MongoDB JSON command, or Redis read command. Returns columnar compact format by default.",
       inputSchema: {
         type: "object",
         properties: {
           connection: { type: "string", description: "Connection name or ID" },
           query: { type: "string", description: "SQL statement, MongoDB JSON command, or Redis command" },
           database: { type: "string", description: "Optional database name" },
-          limit: { type: "number", description: "Max rows returned (default 100, max 1000)" },
+          limit: { type: "number", description: "Max rows returned (default 50, max 1000)" },
           allowWrite: { type: "boolean", description: "Explicitly allow controlled write when connection is not readOnly (default false)" },
+          compact: { type: "boolean", description: "Columnar compact output without repeated keys (default true)" },
+          maxCellChars: { type: "number", description: "Truncate long cell values beyond N chars (default 200)" },
           maxOutputChars: { type: "number", description: "Truncate formatted output beyond this length (default 8000)" },
         },
         required: ["connection", "query"],
+      },
+    },
+    {
+      name: "db_batch_query",
+      description: "Execute up to 10 read-only queries in a single MCP call with compact columnar output, eliminating multiple round-trips.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          connection: { type: "string", description: "Connection name or ID" },
+          queries: { type: "array", items: { type: "string" }, description: "Up to 10 read-only SQL/MongoDB/Redis queries" },
+          database: { type: "string", description: "Optional database name" },
+          limitPerQuery: { type: "number", description: "Max rows per query (default 30, max 200)" },
+          maxCellChars: { type: "number", description: "Truncate long cell values beyond N chars (default 200)" },
+          stopOnError: { type: "boolean", description: "Stop remaining queries on first error (default false)" },
+          maxOutputChars: { type: "number", description: "Truncate formatted output beyond this length (default 10000)" },
+        },
+        required: ["connection", "queries"],
       },
     },
     {
@@ -214,12 +267,34 @@ function truncateText(str, maxChars) {
   return `${str.slice(0, head)}\n...[truncated ${str.length - maxChars} chars]...\n${str.slice(-tail)}`;
 }
 
+function truncateCell(val, maxCellChars = 200) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === "number" || typeof val === "boolean") return val;
+  const str = typeof val === "object" ? JSON.stringify(val) : String(val);
+  if (str.length <= maxCellChars) return str;
+  return `${str.slice(0, maxCellChars)}…(+${str.length - maxCellChars})`;
+}
+
+function toCompactTabular(columns, rows, maxCellChars = 200) {
+  const colKeys = (columns || []).map((c) => c.key || c.name || String(c));
+  const compactRows = (rows || []).map((r) => colKeys.map((k) => truncateCell(r?.[k], maxCellChars)));
+  return { columns: colKeys, rows: compactRows };
+}
+
 async function handleToolCall(name, args = {}) {
   switch (name) {
     case "db_list_connections": {
       const res = await apiRequest("GET", "/api/connections");
       if (!res.ok) throw new Error(res.error || "获取连接列表失败");
-      return { connections: res.connections || [] };
+      return {
+        connections: (res.connections || []).map((c) => ({
+          name: c.name,
+          type: c.type,
+          ...(c.filePath ? { filePath: c.filePath } : { host: `${c.host || "127.0.0.1"}:${c.port || ""}` }),
+          ...(c.database ? { database: c.database } : {}),
+          readOnly: c.readOnly !== false,
+        })),
+      };
     }
     case "db_test_connection": {
       if (!args.connection) throw new Error("缺少参数: connection");
@@ -241,7 +316,25 @@ async function handleToolCall(name, args = {}) {
         search: args.search || "",
       });
       if (!res.ok) throw new Error(res.error || "获取表/集合列表失败");
-      return { tables: res.tables || [] };
+      const limit = Math.max(1, Math.min(500, Number(args.limit) || 100));
+      const all = res.tables || [];
+      const slice = all.slice(0, limit);
+      if (args.namesOnly) {
+        return { total: all.length, truncated: all.length > limit, names: slice.map((t) => t.name) };
+      }
+      return { total: all.length, truncated: all.length > limit, tables: slice };
+    }
+    case "db_schema_overview": {
+      if (!args.connection) throw new Error("缺少参数: connection");
+      const res = await apiRequest("POST", "/api/db/schema-overview", {
+        connection: args.connection,
+        database: args.database,
+        search: args.search || "",
+        limit: args.limit || 30,
+        includeCounts: Boolean(args.includeCounts),
+      });
+      if (!res.ok) throw new Error(res.error || "获取库结构总览失败");
+      return res;
     }
     case "db_describe_table": {
       if (!args.connection || !args.table) throw new Error("缺少参数: connection 或 table");
@@ -251,11 +344,29 @@ async function handleToolCall(name, args = {}) {
         table: args.table,
       });
       if (!res.ok) throw new Error(res.error || "获取表结构失败");
+      if (args.compact === false) return res;
+      return {
+        table: res.table,
+        kind: res.kind,
+        rowCount: res.stats?.rowCount ?? null,
+        columns: (res.columns || []).map((c) => `${c.name}(${c.type || "?"}${c.pk ? " PK" : ""}${c.nullable === false ? " NN" : ""})`),
+        indexes: (res.indexes || []).map((i) => `${i.name}${i.unique ? "[U]" : ""}(${(i.columns || []).join(",")})`),
+      };
+    }
+    case "db_quick_stats": {
+      if (!args.connection || !args.table) throw new Error("缺少参数: connection 或 table");
+      const res = await apiRequest("POST", "/api/db/quick-stats", {
+        connection: args.connection,
+        database: args.database,
+        table: args.table,
+        columns: Array.isArray(args.columns) ? args.columns : [],
+      });
+      if (!res.ok) throw new Error(res.error || "获取统计信息失败");
       return res;
     }
     case "db_preview_data": {
       if (!args.connection || !args.table) throw new Error("缺少参数: connection 或 table");
-      const pageSize = Math.min(200, Math.max(1, Number(args.pageSize) || 25));
+      const pageSize = Math.min(200, Math.max(1, Number(args.pageSize) || 20));
       const res = await apiRequest("POST", "/api/db/preview", {
         connection: args.connection,
         database: args.database,
@@ -268,7 +379,17 @@ async function handleToolCall(name, args = {}) {
         sortDir: args.sortDir || "",
       });
       if (!res.ok) throw new Error(res.error || "预览数据失败");
-      return res;
+      if (args.compact === false) return res;
+      const cellCap = Math.max(40, Math.min(2000, Number(args.maxCellChars) || 200));
+      const tab = toCompactTabular(res.columns, res.rows, cellCap);
+      return {
+        total: res.total,
+        page: res.page,
+        pageSize: res.pageSize,
+        executionMs: res.executionMs,
+        columns: tab.columns,
+        rows: tab.rows,
+      };
     }
     case "db_query": {
       if (!args.connection || !args.query) throw new Error("缺少参数: connection 或 query");
@@ -276,7 +397,7 @@ async function handleToolCall(name, args = {}) {
         connection: args.connection,
         database: args.database,
         query: args.query,
-        limit: Math.min(1000, Math.max(1, Number(args.limit) || 100)),
+        limit: Math.min(1000, Math.max(1, Number(args.limit) || 50)),
         allowWrite: Boolean(args.allowWrite),
         source: "mcp",
       });
@@ -284,7 +405,45 @@ async function handleToolCall(name, args = {}) {
         throw new Error(`${res.summary}: ${res.warning}（如需受控执行且连接已解除只读保护，请传 allowWrite: true）`);
       }
       if (!res.ok) throw new Error(res.error || "执行查询失败");
-      return res;
+      if (args.compact === false) return res;
+      const cellCap = Math.max(40, Math.min(2000, Number(args.maxCellChars) || 200));
+      const tab = toCompactTabular(res.columns, res.rows, cellCap);
+      return {
+        rowCount: res.rowCount ?? 0,
+        truncated: Boolean(res.truncated),
+        executionMs: res.executionMs ?? 0,
+        columns: tab.columns,
+        rows: tab.rows,
+      };
+    }
+    case "db_batch_query": {
+      if (!args.connection || !Array.isArray(args.queries) || args.queries.length === 0) {
+        throw new Error("缺少参数: connection 或非空 queries 数组");
+      }
+      const res = await apiRequest("POST", "/api/db/batch-query", {
+        connection: args.connection,
+        database: args.database,
+        queries: args.queries,
+        limitPerQuery: Math.min(200, Math.max(1, Number(args.limitPerQuery) || 30)),
+        stopOnError: Boolean(args.stopOnError),
+        source: "mcp",
+      });
+      if (!res.ok) throw new Error(res.error || "批量查询失败");
+      const cellCap = Math.max(40, Math.min(2000, Number(args.maxCellChars) || 200));
+      return {
+        results: (res.results || []).map((item) => {
+          if (!item.ok) return { query: item.query, ok: false, error: item.error };
+          const tab = toCompactTabular(item.columns, item.rows, cellCap);
+          return {
+            query: item.query,
+            ok: true,
+            rowCount: item.rowCount,
+            truncated: item.truncated,
+            columns: tab.columns,
+            rows: tab.rows,
+          };
+        }),
+      };
     }
     case "db_history": {
       const res = await apiRequest("GET", "/api/history");

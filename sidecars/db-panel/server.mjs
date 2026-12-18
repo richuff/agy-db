@@ -18,6 +18,7 @@ import { homedir, hostname as osHostname } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getDriver, DRIVER_TYPES, closeAllConnections } from "./drivers/index.mjs";
+import { quoteIdent, splitPgTableName } from "./drivers/utils.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -636,6 +637,162 @@ async function handleHttpRequest(req, res) {
       const result = await driver.truncateTable(conn, { database: b.database, table: targetTable });
       audit({ action: "db-truncate-table", connection: conn.name, type: conn.type, database: b.database || "", table: targetTable, ok: true });
       return json(res, result);
+    }
+
+    /* ---- Token 优化专用聚合端点 ---- */
+    if (p === "/api/db/schema-overview" && method === "POST") {
+      const b = await readBody(req);
+      const conn = resolveConnFromRequest(b);
+      const { driver } = getDriver(conn.type);
+      const limit = Math.max(1, Math.min(80, Number(b.limit) || 30));
+      const tables = await driver.listTables(conn, {
+        database: b.database,
+        search: b.search || "",
+      });
+      const slice = tables.slice(0, limit);
+      const overview = [];
+      for (const t of slice) {
+        if (conn.type === "redis") {
+          overview.push({
+            name: t.name,
+            type: t.type,
+            ttl: t.ttl,
+          });
+          continue;
+        }
+        try {
+          const meta = await driver.describeTable(conn, { database: b.database, table: t.name });
+          overview.push({
+            name: t.name,
+            type: t.type,
+            ...(b.includeCounts ? { rows: meta.stats?.rowCount ?? t.rows ?? null } : {}),
+            columns: (meta.columns || []).map((c) => `${c.name}(${c.type || "?"}${c.pk ? " PK" : ""})`),
+          });
+        } catch (err) {
+          overview.push({ name: t.name, type: t.type, error: err.message });
+        }
+      }
+      return json(res, {
+        ok: true,
+        totalTables: tables.length,
+        shown: overview.length,
+        truncated: tables.length > limit,
+        tables: overview,
+      });
+    }
+
+    if (p === "/api/db/batch-query" && method === "POST") {
+      const b = await readBody(req);
+      const conn = resolveConnFromRequest(b);
+      const queries = Array.isArray(b.queries) ? b.queries : [];
+      if (queries.length === 0) {
+        return json(res, { ok: false, error: "queries 必须是非空数组" }, 400);
+      }
+      if (queries.length > 10) {
+        return json(res, { ok: false, error: "单次批量查询最多支持 10 条语句" }, 400);
+      }
+      const { driver } = getDriver(conn.type);
+      const limitPerQuery = Math.max(1, Math.min(200, Number(b.limitPerQuery) || 50));
+      const stopOnError = Boolean(b.stopOnError);
+      const results = [];
+      for (const q of queries) {
+        const sqlText = String(q || "").trim();
+        try {
+          const r = await driver.executeQuery(conn, {
+            database: b.database,
+            query: sqlText,
+            allowWrite: false,
+            limit: limitPerQuery,
+          });
+          if (!r.ok) {
+            results.push({ query: sqlText, ok: false, error: r.error || r.warning || "查询被拦截" });
+            if (stopOnError) break;
+          } else {
+            results.push({
+              query: sqlText,
+              ok: true,
+              columns: r.columns || [],
+              rows: r.rows || [],
+              rowCount: r.rowCount ?? 0,
+              truncated: Boolean(r.truncated),
+              executionMs: r.executionMs ?? 0,
+            });
+          }
+        } catch (err) {
+          results.push({ query: sqlText, ok: false, error: err.message });
+          if (stopOnError) break;
+        }
+      }
+      audit({ action: "db-batch-query", connection: conn.name, type: conn.type, count: results.length, source: b.source || "mcp" });
+      return json(res, { ok: true, results });
+    }
+
+    if (p === "/api/db/quick-stats" && method === "POST") {
+      const b = await readBody(req);
+      const conn = resolveConnFromRequest(b);
+      const table = String(b.table || "").trim();
+      if (!table) return json(res, { ok: false, error: "请指定表/集合/Key 名称" }, 400);
+      const { driver } = getDriver(conn.type);
+      const meta = await driver.describeTable(conn, { database: b.database, table });
+      if (conn.type === "redis" || conn.type === "mongodb") {
+        return json(res, {
+          ok: true,
+          table,
+          kind: meta.kind,
+          stats: meta.stats || {},
+          columns: (meta.columns || []).slice(0, 20),
+        });
+      }
+      const reqCols = Array.isArray(b.columns) && b.columns.length > 0
+        ? b.columns.filter((c) => (meta.columns || []).some((mc) => mc.name === c)).slice(0, 8)
+        : [];
+      const qt = conn.type === "mysql"
+        ? `${quoteIdent(b.database || conn.database, "mysql")}.${quoteIdent(table, "mysql")}`
+        : conn.type === "postgres"
+          ? (() => {
+              const sp = splitPgTableName(table);
+              return `${quoteIdent(sp.schema, "postgres")}.${quoteIdent(sp.table, "postgres")}`;
+            })()
+          : quoteIdent(table, "sqlite");
+      const dialect = conn.type;
+      const selectParts = ["COUNT(*) AS total_rows"];
+      for (const c of reqCols) {
+        const qc = quoteIdent(c, dialect);
+        const aliasBase = c.replace(/[^A-Za-z0-9_]/g, "_");
+        selectParts.push(`COUNT(${qc}) AS ${quoteIdent(`nn_${aliasBase}`, dialect)}`);
+        selectParts.push(`COUNT(DISTINCT ${qc}) AS ${quoteIdent(`dist_${aliasBase}`, dialect)}`);
+        selectParts.push(`MIN(${qc}) AS ${quoteIdent(`min_${aliasBase}`, dialect)}`);
+        selectParts.push(`MAX(${qc}) AS ${quoteIdent(`max_${aliasBase}`, dialect)}`);
+      }
+      const sql = `SELECT ${selectParts.join(", ")} FROM ${qt}`;
+      const qRes = await driver.executeQuery(conn, {
+        database: b.database,
+        query: sql,
+        allowWrite: false,
+        limit: 1,
+      });
+      const row = qRes.rows?.[0] || {};
+      const colStats = reqCols.map((c) => {
+        const aliasBase = c.replace(/[^A-Za-z0-9_]/g, "_");
+        const total = Number(row.total_rows ?? 0);
+        const nonNull = Number(row[`nn_${aliasBase}`] ?? 0);
+        return {
+          column: c,
+          nonNull,
+          nulls: Math.max(0, total - nonNull),
+          distinct: Number(row[`dist_${aliasBase}`] ?? 0),
+          min: row[`min_${aliasBase}`] ?? null,
+          max: row[`max_${aliasBase}`] ?? null,
+        };
+      });
+      return json(res, {
+        ok: true,
+        table,
+        totalRows: Number(row.total_rows ?? meta.stats?.rowCount ?? 0),
+        columnCount: meta.columns?.length ?? 0,
+        indexCount: meta.indexes?.length ?? 0,
+        columnStats: colStats,
+      });
     }
 
     return json(res, { ok: false, error: "not found" }, 404);
