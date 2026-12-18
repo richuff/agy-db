@@ -20,9 +20,13 @@ async function getClient(conn, dbIndex) {
     ssl: !!conn.ssl,
   });
   let entry = clientCache.get(key);
-  if (entry) {
+  if (entry && entry.client.status !== "end" && entry.client.status !== "close") {
     entry.lastUsed = Date.now();
     return entry.client;
+  }
+  if (entry) {
+    clientCache.delete(key);
+    try { entry.client.disconnect(); } catch {}
   }
   const opts = {
     db,
@@ -42,8 +46,17 @@ async function getClient(conn, dbIndex) {
         password: conn.password || undefined,
         ...opts,
       });
-  client.on("error", () => {});
-  await client.connect();
+  let lastError = null;
+  client.on("error", (err) => { lastError = err; });
+  client.on("end", () => {
+    if (clientCache.get(key)?.client === client) clientCache.delete(key);
+  });
+  try {
+    await client.connect();
+  } catch (err) {
+    try { client.disconnect(); } catch {}
+    throw lastError || err;
+  }
   entry = { client, connId: conn.id || conn.name, lastUsed: Date.now() };
   clientCache.set(key, entry);
   return client;
