@@ -194,6 +194,13 @@ try {
   await page.locator(".adb-history-item").waitFor();
   assert.match(await page.locator(".adb-history-sql").first().textContent(), /MAX\(score\)/);
 
+  // 点击左侧表项右侧三点菜单，测试「生成查询语句」集成操作
+  const usersMore = page.locator('.adb-table-item[data-table-name="users"] .adb-table-item__more');
+  await usersMore.click();
+  await page.locator(".rui-dropdown-menu").waitFor();
+  await page.locator(".rui-dropdown-menu__item", { hasText: "生成查询语句" }).click();
+  assert.match(await page.locator(".adb-sql-textarea").inputValue(), /SELECT \* FROM "users" LIMIT 50/);
+
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true, navOrder, rowCount, errors: 0 }));
 } finally {

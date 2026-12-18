@@ -6,6 +6,7 @@ import {
   createBadge,
   createButton,
   createCard,
+  createDropdown,
   createEmpty,
   createIcon,
   createInput,
@@ -29,14 +30,15 @@ import {
   type DbTableItem,
 } from "./api";
 import { createInitialState, savePref, type WorkspaceTab } from "./state";
-import { DRIVER_META, getDriverBadgeVariant } from "./utils";
+import { copyText, DRIVER_META, getDriverBadgeVariant } from "./utils";
 import { openConnectionModal } from "./views/connections";
+import { openDangerConfirmModal } from "./views/dangerConfirm";
 import { renderDataGridView } from "./views/dataGrid";
 import { renderStructureView } from "./views/structure";
 import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole";
 
 (() => {
-  const PANEL_VERSION = "20261218-v6";
+  const PANEL_VERSION = "20261218-v7";
   const ROOT_ID = "__agy_db_root__";
   const ITEM_ID = "__agy_db_item__";
   const STYLE_ID = "__agy_db_style__";
@@ -436,7 +438,64 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
           void loadTables();
         },
       });
-      dbBlock.append(dbLbl, dbSel.el);
+      const dbRow = document.createElement("div");
+      dbRow.className = "adb-db-select-row";
+      dbRow.appendChild(dbSel.el);
+
+      const dbMoreBtn = createButton({
+        label: "",
+        variant: "ghost",
+        size: "sm",
+        icon: "more-horizontal",
+        tooltip: "数据库操作（刷新 / 复制 / 删库）",
+      });
+      const dbDropdown = createDropdown({
+        trigger: dbMoreBtn.el,
+        items: [
+          { key: "refresh", label: "刷新对象列表", icon: "refresh-cw" },
+          { key: "copy", label: "复制数据库名", icon: "code-2" },
+          { key: "drop-db", label: conn.type === "redis" ? "清空当前 DB (FLUSHDB)" : "删除当前数据库 (DROP)", icon: "trash-2", danger: true, divided: true },
+        ],
+        onSelect: (actionKey) => {
+          if (actionKey === "refresh") {
+            void loadTables();
+          } else if (actionKey === "copy") {
+            void copyText(state.activeDatabase, "数据库名");
+          } else if (actionKey === "drop-db") {
+            const targetDb = state.activeDatabase;
+            if (!targetDb) return;
+            openDangerConfirmModal({
+              title: conn.type === "redis" ? `清空 Redis DB ${targetDb}` : `删除数据库「${targetDb}」`,
+              warning: conn.type === "redis"
+                ? `将执行 FLUSHDB 清空 DB ${targetDb} 下的全部 Key。`
+                : `将永久删除数据库「${targetDb}」及其全部表和数据！`,
+              targetName: targetDb,
+              actionLabel: conn.type === "redis" ? "确认清空 DB" : "确认删库",
+              isReadOnly: conn.readOnly !== false,
+              onEditConnection: () => openConnectionModal({
+                editing: conn,
+                onSaved: (saved, all) => {
+                  state.connections = all;
+                  state.activeConnId = saved.id;
+                  savePref("activeConnId", saved.id);
+                  void loadDatabases();
+                },
+              }),
+              onConfirm: async () => {
+                await apiRequest("POST", "/api/db/drop-database", {
+                  connection: conn.id,
+                  database: targetDb,
+                  confirmName: targetDb,
+                });
+                toast.success(conn.type === "redis" ? `已清空 Redis DB ${targetDb}` : `已删除数据库「${targetDb}」`);
+                await loadDatabases();
+              },
+            });
+          }
+        },
+      });
+      dbRow.appendChild(dbDropdown.el);
+      dbBlock.append(dbLbl, dbRow);
       sidebarHost.appendChild(dbBlock);
     } else if (conn.type === "sqlite" && conn.filePath) {
       const pathChip = document.createElement("div");
@@ -488,11 +547,49 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
     const listEl = document.createElement("div");
     listEl.className = "adb-table-list";
 
+    const openTableAction = (name: string, targetTab?: WorkspaceTab) => {
+      state.activeTable = name;
+      state.page = 1;
+      state.sortBy = "";
+      state.sortDir = "";
+      state.dataSearch = "";
+      state.dataWhere = "";
+      state.preview = null;
+      state.previewError = "";
+      if (targetTab) {
+        state.activeTab = targetTab;
+        savePref("activeTab", targetTab);
+      }
+      if (targetTab) renderAll();
+      else syncSidebarActiveTable();
+      if (state.activeTab === "schema") void loadSchema();
+      else if (state.activeTab === "data") void loadPreview();
+    };
+
+    const buildSampleQuery = (name: string): string => {
+      if (conn.type === "mongodb") {
+        return JSON.stringify({ collection: name, op: "find", filter: {}, sort: { _id: -1 }, limit: 50 }, null, 2);
+      }
+      if (conn.type === "redis") {
+        return `TYPE ${JSON.stringify(name)}`;
+      }
+      if (conn.type === "mysql") {
+        return `SELECT * FROM \`${name.replace(/`/g, "``")}\` LIMIT 50;`;
+      }
+      const qName = conn.type === "postgres" && name.includes(".")
+        ? name.split(".").map((p) => `"${p.replace(/"/g, '""')}"`).join(".")
+        : `"${name.replace(/"/g, '""')}"`;
+      return `SELECT * FROM ${qName} LIMIT 50;`;
+    };
+
     const addObjectItem = (name: string, type: string, metaText: string, iconName: string) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.dataset.tableName = name;
-      btn.className = state.activeTable === name ? "adb-table-item is-active" : "adb-table-item";
+      const rowEl = document.createElement("div");
+      rowEl.dataset.tableName = name;
+      rowEl.className = state.activeTable === name ? "adb-table-item is-active" : "adb-table-item";
+
+      const mainBtn = document.createElement("button");
+      mainBtn.type = "button";
+      mainBtn.className = "adb-table-item__main";
       const left = document.createElement("span");
       left.className = "adb-table-item__left";
       left.appendChild(createIcon(iconName, { size: 14 }));
@@ -505,29 +602,126 @@ import { renderHistoryView, renderQueryConsoleView } from "./views/queryConsole"
       meta.className = "adb-table-item__meta";
       meta.textContent = metaText;
 
-      btn.append(left, meta);
-      btn.setAttribute("data-tooltip", name);
-      btn.addEventListener("click", () => {
+      mainBtn.append(left, meta);
+      mainBtn.setAttribute("data-tooltip", name);
+      mainBtn.addEventListener("click", () => {
         if (state.activeTable === name && state.preview) return;
-        state.activeTable = name;
-        state.page = 1;
-        state.sortBy = "";
-        state.sortDir = "";
-        state.dataSearch = "";
-        state.dataWhere = "";
-        state.preview = null;
-        state.previewError = "";
-        syncSidebarActiveTable();
-        if (state.activeTab === "schema") void loadSchema();
-        else {
-          if (state.activeTab !== "data" && state.activeTab !== "query") {
-            state.activeTab = "data";
-            savePref("activeTab", "data");
-          }
-          if (state.activeTab === "data") void loadPreview();
-        }
+        const nextTab = state.activeTab !== "data" && state.activeTab !== "schema" && state.activeTab !== "query"
+          ? "data"
+          : undefined;
+        openTableAction(name, nextTab);
       });
-      listEl.appendChild(btn);
+      rowEl.appendChild(mainBtn);
+
+      if (name !== "*") {
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "adb-table-item__more";
+        moreBtn.setAttribute("aria-label", `${name} 更多操作`);
+        moreBtn.setAttribute("data-tooltip", "更多操作");
+        moreBtn.appendChild(createIcon("more-horizontal", { size: 14 }));
+
+        const menuItems = [
+          { key: "browse", label: "浏览数据", icon: "table" },
+          { key: "schema", label: "查看结构与索引", icon: "layers" },
+          { key: "query", label: "生成查询语句", icon: "terminal" },
+          { key: "copy-name", label: "复制对象名称", icon: "code-2" },
+          ...(conn.type !== "redis" ? [{ key: "copy-ddl", label: "复制 DDL / 索引定义", icon: "file-up" }] : []),
+          ...(conn.type !== "redis" ? [{ key: "truncate", label: "清空数据 (TRUNCATE)", icon: "trash-2", danger: true, divided: true }] : []),
+          { key: "drop", label: conn.type === "redis" ? "删除 Key (DEL)" : "删除对象 (DROP)", icon: "trash-2", danger: true, divided: conn.type === "redis" },
+        ];
+
+        const dd = createDropdown({
+          trigger: moreBtn,
+          items: menuItems,
+          onSelect: async (key) => {
+            if (key === "browse") {
+              openTableAction(name, "data");
+            } else if (key === "schema") {
+              openTableAction(name, "schema");
+            } else if (key === "query") {
+              state.queryText = buildSampleQuery(name);
+              openTableAction(name, "query");
+            } else if (key === "copy-name") {
+              await copyText(name, "对象名称");
+            } else if (key === "copy-ddl") {
+              try {
+                const res = await apiRequest<DbDescribeResult>("POST", "/api/db/describe", {
+                  connection: conn.id,
+                  database: state.activeDatabase || undefined,
+                  table: name,
+                });
+                if (res.ddl) await copyText(res.ddl, "DDL");
+                else toast.info("该对象暂无可导出的 DDL");
+              } catch (err) {
+                toast.error((err as Error).message);
+              }
+            } else if (key === "truncate") {
+              openDangerConfirmModal({
+                title: `清空表「${name}」数据`,
+                warning: `将永久清空「${name}」中的全部数据行，表结构保留。`,
+                targetName: name,
+                actionLabel: "确认清空",
+                isReadOnly: conn.readOnly !== false,
+                onEditConnection: () => openConnectionModal({
+                  editing: conn,
+                  onSaved: (saved, all) => {
+                    state.connections = all;
+                    state.activeConnId = saved.id;
+                    savePref("activeConnId", saved.id);
+                    void loadDatabases();
+                  },
+                }),
+                onConfirm: async () => {
+                  await apiRequest("POST", "/api/db/truncate-table", {
+                    connection: conn.id,
+                    database: state.activeDatabase || undefined,
+                    table: name,
+                    confirmName: name,
+                  });
+                  toast.success(`已清空「${name}」`);
+                  await loadTables();
+                },
+              });
+            } else if (key === "drop") {
+              openDangerConfirmModal({
+                title: conn.type === "redis" ? `删除 Key「${name}」` : `删除对象「${name}」`,
+                warning: `将永久删除「${name}」及其全部数据，无法恢复。`,
+                targetName: name,
+                actionLabel: "确认删除",
+                isReadOnly: conn.readOnly !== false,
+                onEditConnection: () => openConnectionModal({
+                  editing: conn,
+                  onSaved: (saved, all) => {
+                    state.connections = all;
+                    state.activeConnId = saved.id;
+                    savePref("activeConnId", saved.id);
+                    void loadDatabases();
+                  },
+                }),
+                onConfirm: async () => {
+                  await apiRequest("POST", "/api/db/drop-table", {
+                    connection: conn.id,
+                    database: state.activeDatabase || undefined,
+                    table: name,
+                    confirmName: name,
+                  });
+                  toast.success(`已删除「${name}」`);
+                  if (state.activeTable === name) {
+                    state.activeTable = "";
+                    state.preview = null;
+                    state.schemaInfo = null;
+                  }
+                  await loadTables();
+                },
+              });
+            }
+          },
+        });
+        rowEl.appendChild(dd.el);
+      }
+
+      listEl.appendChild(rowEl);
     };
 
     if (conn.type === "redis") {

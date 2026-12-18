@@ -115,4 +115,20 @@ test("server.mjs enforces token auth, encrypts stored secrets, and serves SQLite
   const scanRes = await api("POST", "/api/connections/scan-sqlite", { dir: dataDir });
   assert.equal(scanRes.data.files.length, 1);
   assert.equal(scanRes.data.files[0].filePath, dbPath);
+
+  // 只读模式下拦截 truncate/drop
+  const roTrunc = await api("POST", "/api/db/truncate-table", { connection: connId, table: "items", confirmName: "items" });
+  assert.equal(roTrunc.status, 403);
+  const roDropDb = await api("POST", "/api/db/drop-database", { connection: connId, database: "main", confirmName: "main" });
+  assert.equal(roDropDb.status, 403);
+
+  // 关闭只读后，验证 confirmName 校验与受控清空/删表
+  await api("PUT", "/api/connections", { id: connId, name: "my-sqlite", type: "sqlite", filePath: dbPath, readOnly: false });
+  const badConfirm = await api("POST", "/api/db/truncate-table", { connection: connId, table: "items", confirmName: "wrong" });
+  assert.equal(badConfirm.status, 400);
+  const okTrunc = await api("POST", "/api/db/truncate-table", { connection: connId, table: "items", confirmName: "items" });
+  assert.equal(okTrunc.status, 200);
+  assert.equal(okTrunc.data.deletedRows, 2);
+  const okDrop = await api("POST", "/api/db/drop-table", { connection: connId, table: "items", confirmName: "items" });
+  assert.equal(okDrop.status, 200);
 });

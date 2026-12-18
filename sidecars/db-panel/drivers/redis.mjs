@@ -407,3 +407,22 @@ export async function executeQuery(conn, { database = "0", query, allowWrite = f
     executionMs: Date.now() - started,
   };
 }
+
+export async function dropTable(conn, { database = "0", table: key }) {
+  if (!key || key === "*") throw new Error("请指定具体的 Redis Key");
+  const client = await getClient(conn, Number(database) || 0);
+  const removed = await client.del(key);
+  return { ok: true, key, removed };
+}
+
+export async function truncateTable() {
+  throw new Error("Redis 单 Key 请使用删除操作");
+}
+
+export async function dropDatabase(conn, { database = "0" }) {
+  const dbIdx = Number(database);
+  if (!Number.isInteger(dbIdx) || dbIdx < 0) throw new Error("无效的 Redis DB 索引");
+  const client = await getClient(conn, dbIdx);
+  await client.flushdb();
+  return { ok: true, database: String(dbIdx) };
+}

@@ -1174,6 +1174,81 @@
     };
   }
 
+  // ../richuff-ui/src/vanilla/components/Dropdown.ts
+  function createDropdown({
+    trigger,
+    items,
+    className = "",
+    onSelect
+  }) {
+    let menuEl = null;
+    const root = document.createElement("div");
+    root.className = cn("rui-dropdown", className);
+    root.appendChild(trigger);
+    const onDocClick = (e) => {
+      const t = e.target;
+      if (t instanceof Node && (root.contains(t) || menuEl && menuEl.contains(t))) return;
+      close();
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") close();
+    };
+    const close = () => {
+      if (!menuEl) return;
+      menuEl.remove();
+      menuEl = null;
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+    const open = () => {
+      if (menuEl) return;
+      menuEl = document.createElement("div");
+      menuEl.className = "rui-dropdown-menu";
+      menuEl.setAttribute("role", "menu");
+      for (const item of items) {
+        if (item.divided) {
+          const div = document.createElement("div");
+          div.className = "rui-dropdown-menu__divider";
+          menuEl.appendChild(div);
+        }
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.disabled = Boolean(item.disabled);
+        btn.className = cn("rui-dropdown-menu__item", item.danger ? "is-danger" : "");
+        if (item.icon) btn.appendChild(createSvgElement(item.icon, { size: 14 }));
+        const span = document.createElement("span");
+        span.textContent = item.label;
+        btn.appendChild(span);
+        btn.addEventListener("click", () => {
+          if (item.disabled) return;
+          close();
+          onSelect?.(item.key, item);
+        });
+        menuEl.appendChild(btn);
+      }
+      document.body.appendChild(menuEl);
+      const pos = computePopperPosition(trigger, { minWidth: 168 });
+      menuEl.style.left = `${pos.left}px`;
+      menuEl.style.top = `${pos.top}px`;
+      menuEl.style.transform = pos.dropUp ? "translateY(-100%)" : "none";
+      document.addEventListener("mousedown", onDocClick);
+      document.addEventListener("keydown", onKey);
+    };
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (menuEl) close();
+      else open();
+    });
+    return {
+      el: root,
+      close,
+      destroy: () => {
+        close();
+        root.remove();
+      }
+    };
+  }
+
   // ../richuff-ui/src/vanilla/components/Alert.ts
   var ALERT_ICONS = {
     info: "info",
@@ -1445,7 +1520,7 @@
   }
 
   // src/panel/styles.css
-  var styles_default = '/* agy-db \u2014 \u57FA\u4E8E Richuff UI Light-Glass \u8BBE\u8BA1\u4EE4\u724C\u7684\u5DE5\u4F5C\u533A\u6837\u5F0F */\n\n#__agy_db_item__ {\n  display: flex;\n}\n#__agy_db_item__ .agy-ic {\n  width: 16px;\n  height: 16px;\n  flex: 0 0 16px;\n  opacity: 0.9;\n  color: #4f46e5;\n}\n\n/* \u786E\u4FDD\u5F39\u51FA\u5C42\u53E0\u5728 Antigravity UI \u53CA\u5DE5\u4F5C\u533A\u4E4B\u4E0A */\n#__agy_db_root__ {\n  position: fixed;\n  inset: 0;\n  z-index: 2147480000;\n  display: none;\n  align-items: center;\n  justify-content: center;\n  padding: 18px;\n  background: rgba(15, 23, 42, 0.45);\n  backdrop-filter: blur(5px);\n  -webkit-backdrop-filter: blur(5px);\n  font-family: var(--rui-font-sans);\n  font-size: 13px;\n  line-height: 1.5;\n  color: var(--rui-text-primary);\n  box-sizing: border-box;\n}\n#__agy_db_root__.is-open {\n  display: flex;\n  animation: huiContentEnter 180ms var(--rui-ease);\n}\n#__agy_db_root__ *,\n#__agy_db_root__ *::before,\n#__agy_db_root__ *::after,\n.adb-portal-scope *,\n.adb-portal-scope *::before,\n.adb-portal-scope *::after {\n  box-sizing: border-box;\n}\n\n/* \u63D0\u5347 Richuff UI \u6302\u8F7D\u5230 body \u7684\u95E8\u6237\u5C42 z-index\uFF0C\u907F\u514D\u88AB\u5BBF\u4E3B\u9875\u906E\u6321 */\n.rui-modal-backdrop,\n.rui-drawer-backdrop {\n  z-index: 2147481000 !important;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-primary);\n}\n.rui-select-popper,\n.rui-dropdown-menu,\n.rui-popconfirm-panel {\n  z-index: 2147482000 !important;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-primary);\n}\n.rui-toast-container {\n  z-index: 2147483000 !important;\n}\n.rui-tooltip {\n  z-index: 2147483500 !important;\n}\n\n/* \u4E3B\u7A97\u53E3\u5BB9\u5668 */\n.adb-shell {\n  width: min(1440px, calc(100vw - 36px));\n  height: min(920px, calc(100vh - 36px));\n  display: flex;\n  flex-direction: column;\n  background: var(--rui-surface-canvas);\n  border: 1px solid rgba(255, 255, 255, 0.72);\n  border-radius: 20px;\n  box-shadow: 0 28px 80px -16px rgba(15, 23, 42, 0.36), 0 0 0 1px rgba(15, 23, 42, 0.08);\n  overflow: hidden;\n  color: var(--rui-text-primary);\n}\n\n/* \u9876\u680F */\n.adb-topbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  min-height: 54px;\n  padding: 8px 16px;\n  background: rgba(255, 255, 255, 0.92);\n  backdrop-filter: blur(12px);\n  border-bottom: 1px solid var(--rui-border-hairline);\n  flex-shrink: 0;\n}\n.adb-topbar-left {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  flex: 1;\n}\n.adb-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.015em;\n  color: var(--rui-text-primary);\n  white-space: nowrap;\n}\n.adb-brand-icon {\n  width: 30px;\n  height: 30px;\n  border-radius: 10px;\n  display: grid;\n  place-items: center;\n  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);\n  color: #ffffff;\n  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);\n  flex-shrink: 0;\n}\n.adb-active-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  max-width: 460px;\n  padding: 4px 10px;\n  border-radius: 999px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);\n}\n.adb-active-name {\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--rui-text-primary);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-active-meta {\n  font-size: 11.5px;\n  font-family: var(--rui-font-mono);\n  color: var(--rui-text-muted);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-topbar-right {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.adb-action-group {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding-right: 8px;\n  border-right: 1px solid var(--rui-border-hairline);\n}\n\n/* \u4E3B\u4F53\u5E03\u5C40 */\n.adb-body {\n  display: flex;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;\n}\n.adb-sidebar {\n  width: 280px;\n  flex: 0 0 280px;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  padding: 12px;\n  background: rgba(255, 255, 255, 0.78);\n  border-right: 1px solid var(--rui-border-hairline);\n  min-height: 0;\n  transition: width 180ms var(--rui-ease), padding 180ms var(--rui-ease);\n}\n.adb-shell[data-sidebar-collapsed="true"] .adb-sidebar {\n  width: 0;\n  flex-basis: 0;\n  padding: 0;\n  border-right: none;\n  overflow: hidden;\n}\n.adb-side-block {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n.adb-side-label {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--rui-text-muted);\n  padding: 0 2px;\n}\n.adb-side-search {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n.adb-side-search .rui-input {\n  padding: 6px 10px;\n  font-size: 12.5px;\n}\n.adb-table-list {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding-right: 2px;\n}\n.adb-table-item {\n  width: 100%;\n  border: 1px solid transparent;\n  background: transparent;\n  border-radius: 10px;\n  padding: 7px 9px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  cursor: pointer;\n  text-align: left;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-secondary);\n  transition: background-color 140ms var(--rui-ease), border-color 140ms var(--rui-ease), color 140ms var(--rui-ease);\n}\n.adb-table-item:hover {\n  background: #ffffff;\n  border-color: var(--rui-border-hairline);\n  color: var(--rui-text-primary);\n}\n.adb-table-item.is-active {\n  background: var(--rui-brand-soft);\n  border-color: rgba(79, 70, 229, 0.24);\n  color: var(--rui-brand-hover);\n  font-weight: 600;\n}\n.adb-table-item__left {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  min-width: 0;\n  flex: 1;\n}\n.adb-table-item__name {\n  font-size: 12.5px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-table-item__meta {\n  font-size: 11px;\n  font-family: var(--rui-font-mono);\n  color: var(--rui-text-muted);\n  flex-shrink: 0;\n}\n\n/* \u53F3\u4FA7\u5DE5\u4F5C\u533A */\n.adb-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  padding: 14px 16px;\n  gap: 12px;\n  overflow: hidden;\n}\n.adb-main-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  flex-wrap: wrap;\n  flex-shrink: 0;\n}\n.adb-main-content {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  overflow: hidden;\n}\n.adb-scroll-pane {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n/* \u5DE5\u5177\u6761\u4E0E\u8868\u683C\u589E\u5F3A */\n.adb-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 10px 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  border-radius: 14px;\n  box-shadow: var(--rui-shadow-card);\n  flex-shrink: 0;\n}\n.adb-toolbar-group {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  min-width: 0;\n}\n.adb-grid-box {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  border-radius: 14px;\n  box-shadow: var(--rui-shadow-card);\n  overflow: hidden;\n}\n.adb-grid-scroll {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n}\n.adb-grid-scroll .rui-table-wrap {\n  border: none;\n  border-radius: 0;\n  overflow: visible;\n}\n.adb-grid-scroll .rui-table th {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  background: #f8fafc;\n  white-space: nowrap;\n}\n.adb-grid-scroll .rui-table th .th-label[data-col-insert="true"] {\n  cursor: pointer;\n  border-radius: 5px;\n  padding: 2px 4px;\n  margin: -2px -4px;\n  transition: background-color 120ms var(--rui-ease), color 120ms var(--rui-ease);\n}\n.adb-grid-scroll .rui-table th .th-label[data-col-insert="true"]:hover {\n  background: var(--rui-brand-soft);\n  color: var(--rui-brand-primary);\n}\n.adb-grid-scroll .rui-table td {\n  max-width: 280px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  cursor: pointer;\n}\n.adb-null-chip {\n  display: inline-block;\n  padding: 1px 6px;\n  border-radius: 6px;\n  background: #f1f5f9;\n  color: #94a3b8;\n  font-size: 11px;\n  font-style: italic;\n}\n.adb-grid-footer {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  flex-wrap: wrap;\n  padding: 10px 14px;\n  border-top: 1px solid var(--rui-border-hairline);\n  background: #f8fafc;\n  flex-shrink: 0;\n}\n.adb-query-preview {\n  font-family: var(--rui-font-mono);\n  font-size: 11.5px;\n  color: var(--rui-text-muted);\n  max-width: 520px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u67E5\u8BE2\u63A7\u5236\u53F0 */\n.adb-console-editor {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.adb-sql-textarea {\n  font-family: var(--rui-font-mono) !important;\n  font-size: 12.5px !important;\n  line-height: 1.55 !important;\n  min-height: 118px;\n  resize: vertical;\n}\n.adb-snippets {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.adb-code-pre {\n  margin: 0;\n  padding: 12px 14px;\n  border-radius: 12px;\n  background: #f8fafc;\n  border: 1px solid var(--rui-border-hairline);\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  line-height: 1.55;\n  color: var(--rui-text-primary);\n  white-space: pre-wrap;\n  word-break: break-word;\n  overflow: auto;\n  max-height: 420px;\n}\n\n/* \u8868\u5355\u5E03\u5C40 */\n.adb-form-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n.adb-field {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n.adb-field--full {\n  grid-column: 1 / -1;\n}\n.adb-field label {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--rui-text-secondary);\n}\n.adb-scan-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  max-height: 220px;\n  overflow-y: auto;\n  margin-top: 8px;\n}\n.adb-scan-item {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--rui-border-hairline);\n  background: #f8fafc;\n  cursor: pointer;\n}\n.adb-scan-item:hover {\n  background: #ffffff;\n  border-color: var(--rui-brand-primary);\n}\n\n/* \u5386\u53F2\u5361\u7247 */\n.adb-history-item {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 12px 14px;\n  border-radius: 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n}\n.adb-history-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n.adb-history-sql {\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  color: var(--rui-text-primary);\n  background: #f8fafc;\n  border-radius: 8px;\n  padding: 7px 10px;\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n\n/* \u6B22\u8FCE\u7A7A\u72B6\u6001 */\n.adb-welcome {\n  margin: auto;\n  width: min(640px, 100%);\n}\n.adb-driver-chips {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: center;\n  gap: 8px;\n  margin-top: 12px;\n}\n';
+  var styles_default = '/* agy-db \u2014 \u57FA\u4E8E Richuff UI Light-Glass \u8BBE\u8BA1\u4EE4\u724C\u7684\u5DE5\u4F5C\u533A\u6837\u5F0F */\n\n#__agy_db_item__ {\n  display: flex;\n}\n#__agy_db_item__ .agy-ic {\n  width: 16px;\n  height: 16px;\n  flex: 0 0 16px;\n  opacity: 0.9;\n  color: #4f46e5;\n}\n\n/* \u786E\u4FDD\u5F39\u51FA\u5C42\u53E0\u5728 Antigravity UI \u53CA\u5DE5\u4F5C\u533A\u4E4B\u4E0A */\n#__agy_db_root__ {\n  position: fixed;\n  inset: 0;\n  z-index: 2147480000;\n  display: none;\n  align-items: center;\n  justify-content: center;\n  padding: 18px;\n  background: rgba(15, 23, 42, 0.45);\n  backdrop-filter: blur(5px);\n  -webkit-backdrop-filter: blur(5px);\n  font-family: var(--rui-font-sans);\n  font-size: 13px;\n  line-height: 1.5;\n  color: var(--rui-text-primary);\n  box-sizing: border-box;\n}\n#__agy_db_root__.is-open {\n  display: flex;\n  animation: huiContentEnter 180ms var(--rui-ease);\n}\n#__agy_db_root__ *,\n#__agy_db_root__ *::before,\n#__agy_db_root__ *::after,\n.adb-portal-scope *,\n.adb-portal-scope *::before,\n.adb-portal-scope *::after {\n  box-sizing: border-box;\n}\n\n/* \u63D0\u5347 Richuff UI \u6302\u8F7D\u5230 body \u7684\u95E8\u6237\u5C42 z-index\uFF0C\u907F\u514D\u88AB\u5BBF\u4E3B\u9875\u906E\u6321 */\n.rui-modal-backdrop,\n.rui-drawer-backdrop {\n  z-index: 2147481000 !important;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-primary);\n}\n.rui-select-popper,\n.rui-dropdown-menu,\n.rui-popconfirm-panel {\n  z-index: 2147482000 !important;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-primary);\n}\n.rui-toast-container {\n  z-index: 2147483000 !important;\n}\n.rui-tooltip {\n  z-index: 2147483500 !important;\n}\n\n/* \u4E3B\u7A97\u53E3\u5BB9\u5668 */\n.adb-shell {\n  width: min(1440px, calc(100vw - 36px));\n  height: min(920px, calc(100vh - 36px));\n  display: flex;\n  flex-direction: column;\n  background: var(--rui-surface-canvas);\n  border: 1px solid rgba(255, 255, 255, 0.72);\n  border-radius: 20px;\n  box-shadow: 0 28px 80px -16px rgba(15, 23, 42, 0.36), 0 0 0 1px rgba(15, 23, 42, 0.08);\n  overflow: hidden;\n  color: var(--rui-text-primary);\n}\n\n/* \u9876\u680F */\n.adb-topbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  min-height: 54px;\n  padding: 8px 16px;\n  background: rgba(255, 255, 255, 0.92);\n  backdrop-filter: blur(12px);\n  border-bottom: 1px solid var(--rui-border-hairline);\n  flex-shrink: 0;\n}\n.adb-topbar-left {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  flex: 1;\n}\n.adb-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.015em;\n  color: var(--rui-text-primary);\n  white-space: nowrap;\n}\n.adb-brand-icon {\n  width: 30px;\n  height: 30px;\n  border-radius: 10px;\n  display: grid;\n  place-items: center;\n  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);\n  color: #ffffff;\n  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);\n  flex-shrink: 0;\n}\n.adb-active-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  max-width: 460px;\n  padding: 4px 10px;\n  border-radius: 999px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);\n}\n.adb-active-name {\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--rui-text-primary);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-active-meta {\n  font-size: 11.5px;\n  font-family: var(--rui-font-mono);\n  color: var(--rui-text-muted);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-topbar-right {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.adb-action-group {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding-right: 8px;\n  border-right: 1px solid var(--rui-border-hairline);\n}\n\n/* \u4E3B\u4F53\u5E03\u5C40 */\n.adb-body {\n  display: flex;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;\n}\n.adb-sidebar {\n  width: 280px;\n  flex: 0 0 280px;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  padding: 12px;\n  background: rgba(255, 255, 255, 0.78);\n  border-right: 1px solid var(--rui-border-hairline);\n  min-height: 0;\n  transition: width 180ms var(--rui-ease), padding 180ms var(--rui-ease);\n}\n.adb-shell[data-sidebar-collapsed="true"] .adb-sidebar {\n  width: 0;\n  flex-basis: 0;\n  padding: 0;\n  border-right: none;\n  overflow: hidden;\n}\n.adb-side-block {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n.adb-side-label {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--rui-text-muted);\n  padding: 0 2px;\n}\n.adb-side-search {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n.adb-db-select-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n.adb-db-select-row .rui-select {\n  flex: 1;\n  min-width: 0;\n}\n.adb-side-search .rui-input {\n  padding: 6px 10px;\n  font-size: 12.5px;\n}\n.adb-table-list {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding-right: 2px;\n}\n.adb-table-item {\n  width: 100%;\n  border: 1px solid transparent;\n  background: transparent;\n  border-radius: 10px;\n  padding: 3px 4px 3px 6px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  font-family: var(--rui-font-sans);\n  color: var(--rui-text-secondary);\n  transition: background-color 140ms var(--rui-ease), border-color 140ms var(--rui-ease), color 140ms var(--rui-ease);\n}\n.adb-table-item:hover {\n  background: #ffffff;\n  border-color: var(--rui-border-hairline);\n  color: var(--rui-text-primary);\n}\n.adb-table-item.is-active {\n  background: var(--rui-brand-soft);\n  border-color: rgba(79, 70, 229, 0.24);\n  color: var(--rui-brand-hover);\n  font-weight: 600;\n}\n.adb-table-item__main {\n  flex: 1;\n  min-width: 0;\n  border: none;\n  background: transparent;\n  padding: 4px 2px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  cursor: pointer;\n  text-align: left;\n  font: inherit;\n  color: inherit;\n}\n.adb-table-item__left {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  min-width: 0;\n  flex: 1;\n}\n.adb-table-item__name {\n  font-size: 12.5px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.adb-table-item__meta {\n  font-size: 11px;\n  font-family: var(--rui-font-mono);\n  color: var(--rui-text-muted);\n  flex-shrink: 0;\n}\n.adb-table-item__more {\n  width: 24px;\n  height: 24px;\n  flex: 0 0 24px;\n  border: none;\n  border-radius: 7px;\n  background: transparent;\n  color: var(--rui-text-muted);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  opacity: 0.45;\n  transition: opacity 120ms var(--rui-ease), background-color 120ms var(--rui-ease), color 120ms var(--rui-ease);\n}\n.adb-table-item:hover .adb-table-item__more,\n.adb-table-item.is-active .adb-table-item__more,\n.adb-table-item__more:focus-visible {\n  opacity: 1;\n}\n.adb-table-item__more:hover {\n  background: rgba(79, 70, 229, 0.1);\n  color: var(--rui-brand-primary);\n}\n\n/* \u53F3\u4FA7\u5DE5\u4F5C\u533A */\n.adb-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  padding: 14px 16px;\n  gap: 12px;\n  overflow: hidden;\n}\n.adb-main-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  flex-wrap: wrap;\n  flex-shrink: 0;\n}\n.adb-main-content {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  overflow: hidden;\n}\n.adb-scroll-pane {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n/* \u5DE5\u5177\u6761\u4E0E\u8868\u683C\u589E\u5F3A */\n.adb-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n  padding: 10px 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  border-radius: 14px;\n  box-shadow: var(--rui-shadow-card);\n  flex-shrink: 0;\n}\n.adb-toolbar-group {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n  min-width: 0;\n}\n.adb-grid-box {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n  border-radius: 14px;\n  box-shadow: var(--rui-shadow-card);\n  overflow: hidden;\n}\n.adb-grid-scroll {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n}\n.adb-grid-scroll .rui-table-wrap {\n  border: none;\n  border-radius: 0;\n  overflow: visible;\n}\n.adb-grid-scroll .rui-table th {\n  position: sticky;\n  top: 0;\n  z-index: 2;\n  background: #f8fafc;\n  white-space: nowrap;\n}\n.adb-grid-scroll .rui-table th .th-label[data-col-insert="true"] {\n  cursor: pointer;\n  border-radius: 5px;\n  padding: 2px 4px;\n  margin: -2px -4px;\n  transition: background-color 120ms var(--rui-ease), color 120ms var(--rui-ease);\n}\n.adb-grid-scroll .rui-table th .th-label[data-col-insert="true"]:hover {\n  background: var(--rui-brand-soft);\n  color: var(--rui-brand-primary);\n}\n.adb-grid-scroll .rui-table td {\n  max-width: 280px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  cursor: pointer;\n}\n.adb-null-chip {\n  display: inline-block;\n  padding: 1px 6px;\n  border-radius: 6px;\n  background: #f1f5f9;\n  color: #94a3b8;\n  font-size: 11px;\n  font-style: italic;\n}\n.adb-grid-footer {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  flex-wrap: wrap;\n  padding: 10px 14px;\n  border-top: 1px solid var(--rui-border-hairline);\n  background: #f8fafc;\n  flex-shrink: 0;\n}\n.adb-query-preview {\n  font-family: var(--rui-font-mono);\n  font-size: 11.5px;\n  color: var(--rui-text-muted);\n  max-width: 520px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* \u67E5\u8BE2\u63A7\u5236\u53F0 */\n.adb-console-editor {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.adb-sql-textarea {\n  font-family: var(--rui-font-mono) !important;\n  font-size: 12.5px !important;\n  line-height: 1.55 !important;\n  min-height: 118px;\n  resize: vertical;\n}\n.adb-snippets {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.adb-code-pre {\n  margin: 0;\n  padding: 12px 14px;\n  border-radius: 12px;\n  background: #f8fafc;\n  border: 1px solid var(--rui-border-hairline);\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  line-height: 1.55;\n  color: var(--rui-text-primary);\n  white-space: pre-wrap;\n  word-break: break-word;\n  overflow: auto;\n  max-height: 420px;\n}\n\n/* \u8868\u5355\u5E03\u5C40 */\n.adb-form-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 12px;\n}\n.adb-field {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n.adb-field--full {\n  grid-column: 1 / -1;\n}\n.adb-field label {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--rui-text-secondary);\n}\n.adb-scan-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  max-height: 220px;\n  overflow-y: auto;\n  margin-top: 8px;\n}\n.adb-scan-item {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--rui-border-hairline);\n  background: #f8fafc;\n  cursor: pointer;\n}\n.adb-scan-item:hover {\n  background: #ffffff;\n  border-color: var(--rui-brand-primary);\n}\n\n/* \u5386\u53F2\u5361\u7247 */\n.adb-history-item {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 12px 14px;\n  border-radius: 12px;\n  background: #ffffff;\n  border: 1px solid var(--rui-border-hairline);\n}\n.adb-history-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n.adb-history-sql {\n  font-family: var(--rui-font-mono);\n  font-size: 12px;\n  color: var(--rui-text-primary);\n  background: #f8fafc;\n  border-radius: 8px;\n  padding: 7px 10px;\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n\n/* \u6B22\u8FCE\u7A7A\u72B6\u6001 */\n.adb-welcome {\n  margin: auto;\n  width: min(640px, 100%);\n}\n.adb-driver-chips {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: center;\n  gap: 8px;\n  margin-top: 12px;\n}\n';
 
   // src/panel/api.ts
   function getApiEndpoint() {
@@ -2225,6 +2300,107 @@
     modal.open();
   }
 
+  // src/panel/views/dangerConfirm.ts
+  function openDangerConfirmModal(opts) {
+    const wrap = document.createElement("div");
+    wrap.className = "adb-portal-scope";
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "12px";
+    if (opts.isReadOnly) {
+      wrap.appendChild(createAlert({
+        type: "warning",
+        title: "\u5F53\u524D\u8FDE\u63A5\u5904\u4E8E\u53EA\u8BFB\u4FDD\u62A4\u6A21\u5F0F",
+        description: "\u5DF2\u62E6\u622A\u9AD8\u5371\u7834\u574F\u6027\u64CD\u4F5C\u3002\u5982\u9700\u6267\u884C\u5220\u5E93\u3001\u5220\u8868\u6216\u6E05\u7A7A\u6570\u636E\uFF0C\u8BF7\u5148\u70B9\u51FB\u9876\u90E8\u300C\u7F16\u8F91\u300D\u5173\u95ED\u300C\u53EA\u8BFB\u4FDD\u62A4\u6A21\u5F0F\u300D\u3002"
+      }).el);
+      const footer2 = document.createElement("div");
+      footer2.style.display = "flex";
+      footer2.style.gap = "8px";
+      footer2.appendChild(createButton({
+        label: "\u77E5\u9053\u4E86",
+        variant: "secondary",
+        size: "sm",
+        onClick: () => modal2.close()
+      }).el);
+      if (opts.onEditConnection) {
+        footer2.appendChild(createButton({
+          label: "\u53BB\u7F16\u8F91\u8FDE\u63A5",
+          variant: "primary",
+          size: "sm",
+          icon: "pencil",
+          onClick: () => {
+            modal2.close();
+            opts.onEditConnection();
+          }
+        }).el);
+      }
+      const modal2 = createModal({
+        title: opts.title,
+        content: wrap,
+        footer: footer2
+      });
+      modal2.open();
+      return;
+    }
+    wrap.appendChild(createAlert({
+      type: "error",
+      title: "\u9AD8\u5371\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500",
+      description: opts.warning
+    }).el);
+    const field = document.createElement("div");
+    field.className = "adb-field";
+    const lbl = document.createElement("label");
+    lbl.textContent = `\u8BF7\u8F93\u5165\u76EE\u6807\u540D\u79F0\u300C${opts.targetName}\u300D\u4EE5\u786E\u8BA4\uFF1A`;
+    let typed = "";
+    const confirmBtn = createButton({
+      label: opts.actionLabel,
+      variant: "danger",
+      size: "sm",
+      icon: "trash-2",
+      disabled: true,
+      onClick: async () => {
+        if (typed !== opts.targetName) return;
+        confirmBtn.setLoading(true, "\u6267\u884C\u4E2D...");
+        try {
+          await opts.onConfirm();
+          modal.close();
+        } catch (err) {
+          toast.error(err.message);
+        } finally {
+          confirmBtn.setLoading(false, opts.actionLabel);
+        }
+      }
+    });
+    const inp = createInput({
+      value: "",
+      placeholder: opts.targetName,
+      onInput: (v) => {
+        typed = v.trim();
+        confirmBtn.el.disabled = typed !== opts.targetName;
+      }
+    });
+    inp.el.style.fontFamily = "var(--rui-font-mono)";
+    field.append(lbl, inp.el);
+    wrap.appendChild(field);
+    const footer = document.createElement("div");
+    footer.style.display = "flex";
+    footer.style.gap = "8px";
+    footer.appendChild(createButton({
+      label: "\u53D6\u6D88",
+      variant: "secondary",
+      size: "sm",
+      onClick: () => modal.close()
+    }).el);
+    footer.appendChild(confirmBtn.el);
+    const modal = createModal({
+      title: opts.title,
+      content: wrap,
+      footer,
+      closeOnBackdrop: false
+    });
+    modal.open();
+  }
+
   // src/panel/views/dataGrid.ts
   function renderDataGridView(container, state, activeConn, actions) {
     container.innerHTML = "";
@@ -2954,7 +3130,7 @@
 
   // src/panel/index.ts
   (() => {
-    const PANEL_VERSION = "20261218-v6";
+    const PANEL_VERSION = "20261218-v7";
     const ROOT_ID = "__agy_db_root__";
     const ITEM_ID = "__agy_db_item__";
     const STYLE_ID = "__agy_db_style__";
@@ -3311,7 +3487,61 @@ ${styles_default}`;
             void loadTables();
           }
         });
-        dbBlock.append(dbLbl, dbSel.el);
+        const dbRow = document.createElement("div");
+        dbRow.className = "adb-db-select-row";
+        dbRow.appendChild(dbSel.el);
+        const dbMoreBtn = createButton({
+          label: "",
+          variant: "ghost",
+          size: "sm",
+          icon: "more-horizontal",
+          tooltip: "\u6570\u636E\u5E93\u64CD\u4F5C\uFF08\u5237\u65B0 / \u590D\u5236 / \u5220\u5E93\uFF09"
+        });
+        const dbDropdown = createDropdown({
+          trigger: dbMoreBtn.el,
+          items: [
+            { key: "refresh", label: "\u5237\u65B0\u5BF9\u8C61\u5217\u8868", icon: "refresh-cw" },
+            { key: "copy", label: "\u590D\u5236\u6570\u636E\u5E93\u540D", icon: "code-2" },
+            { key: "drop-db", label: conn.type === "redis" ? "\u6E05\u7A7A\u5F53\u524D DB (FLUSHDB)" : "\u5220\u9664\u5F53\u524D\u6570\u636E\u5E93 (DROP)", icon: "trash-2", danger: true, divided: true }
+          ],
+          onSelect: (actionKey) => {
+            if (actionKey === "refresh") {
+              void loadTables();
+            } else if (actionKey === "copy") {
+              void copyText(state.activeDatabase, "\u6570\u636E\u5E93\u540D");
+            } else if (actionKey === "drop-db") {
+              const targetDb = state.activeDatabase;
+              if (!targetDb) return;
+              openDangerConfirmModal({
+                title: conn.type === "redis" ? `\u6E05\u7A7A Redis DB ${targetDb}` : `\u5220\u9664\u6570\u636E\u5E93\u300C${targetDb}\u300D`,
+                warning: conn.type === "redis" ? `\u5C06\u6267\u884C FLUSHDB \u6E05\u7A7A DB ${targetDb} \u4E0B\u7684\u5168\u90E8 Key\u3002` : `\u5C06\u6C38\u4E45\u5220\u9664\u6570\u636E\u5E93\u300C${targetDb}\u300D\u53CA\u5176\u5168\u90E8\u8868\u548C\u6570\u636E\uFF01`,
+                targetName: targetDb,
+                actionLabel: conn.type === "redis" ? "\u786E\u8BA4\u6E05\u7A7A DB" : "\u786E\u8BA4\u5220\u5E93",
+                isReadOnly: conn.readOnly !== false,
+                onEditConnection: () => openConnectionModal({
+                  editing: conn,
+                  onSaved: (saved, all) => {
+                    state.connections = all;
+                    state.activeConnId = saved.id;
+                    savePref("activeConnId", saved.id);
+                    void loadDatabases();
+                  }
+                }),
+                onConfirm: async () => {
+                  await apiRequest("POST", "/api/db/drop-database", {
+                    connection: conn.id,
+                    database: targetDb,
+                    confirmName: targetDb
+                  });
+                  toast.success(conn.type === "redis" ? `\u5DF2\u6E05\u7A7A Redis DB ${targetDb}` : `\u5DF2\u5220\u9664\u6570\u636E\u5E93\u300C${targetDb}\u300D`);
+                  await loadDatabases();
+                }
+              });
+            }
+          }
+        });
+        dbRow.appendChild(dbDropdown.el);
+        dbBlock.append(dbLbl, dbRow);
         sidebarHost.appendChild(dbBlock);
       } else if (conn.type === "sqlite" && conn.filePath) {
         const pathChip = document.createElement("div");
@@ -3357,11 +3587,44 @@ ${styles_default}`;
       sidebarHost.appendChild(listLbl);
       const listEl = document.createElement("div");
       listEl.className = "adb-table-list";
+      const openTableAction = (name, targetTab) => {
+        state.activeTable = name;
+        state.page = 1;
+        state.sortBy = "";
+        state.sortDir = "";
+        state.dataSearch = "";
+        state.dataWhere = "";
+        state.preview = null;
+        state.previewError = "";
+        if (targetTab) {
+          state.activeTab = targetTab;
+          savePref("activeTab", targetTab);
+        }
+        if (targetTab) renderAll();
+        else syncSidebarActiveTable();
+        if (state.activeTab === "schema") void loadSchema();
+        else if (state.activeTab === "data") void loadPreview();
+      };
+      const buildSampleQuery = (name) => {
+        if (conn.type === "mongodb") {
+          return JSON.stringify({ collection: name, op: "find", filter: {}, sort: { _id: -1 }, limit: 50 }, null, 2);
+        }
+        if (conn.type === "redis") {
+          return `TYPE ${JSON.stringify(name)}`;
+        }
+        if (conn.type === "mysql") {
+          return `SELECT * FROM \`${name.replace(/`/g, "``")}\` LIMIT 50;`;
+        }
+        const qName = conn.type === "postgres" && name.includes(".") ? name.split(".").map((p) => `"${p.replace(/"/g, '""')}"`).join(".") : `"${name.replace(/"/g, '""')}"`;
+        return `SELECT * FROM ${qName} LIMIT 50;`;
+      };
       const addObjectItem = (name, type, metaText, iconName) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.tableName = name;
-        btn.className = state.activeTable === name ? "adb-table-item is-active" : "adb-table-item";
+        const rowEl = document.createElement("div");
+        rowEl.dataset.tableName = name;
+        rowEl.className = state.activeTable === name ? "adb-table-item is-active" : "adb-table-item";
+        const mainBtn = document.createElement("button");
+        mainBtn.type = "button";
+        mainBtn.className = "adb-table-item__main";
         const left = document.createElement("span");
         left.className = "adb-table-item__left";
         left.appendChild(createIcon(iconName, { size: 14 }));
@@ -3372,29 +3635,120 @@ ${styles_default}`;
         const meta = document.createElement("span");
         meta.className = "adb-table-item__meta";
         meta.textContent = metaText;
-        btn.append(left, meta);
-        btn.setAttribute("data-tooltip", name);
-        btn.addEventListener("click", () => {
+        mainBtn.append(left, meta);
+        mainBtn.setAttribute("data-tooltip", name);
+        mainBtn.addEventListener("click", () => {
           if (state.activeTable === name && state.preview) return;
-          state.activeTable = name;
-          state.page = 1;
-          state.sortBy = "";
-          state.sortDir = "";
-          state.dataSearch = "";
-          state.dataWhere = "";
-          state.preview = null;
-          state.previewError = "";
-          syncSidebarActiveTable();
-          if (state.activeTab === "schema") void loadSchema();
-          else {
-            if (state.activeTab !== "data" && state.activeTab !== "query") {
-              state.activeTab = "data";
-              savePref("activeTab", "data");
-            }
-            if (state.activeTab === "data") void loadPreview();
-          }
+          const nextTab = state.activeTab !== "data" && state.activeTab !== "schema" && state.activeTab !== "query" ? "data" : void 0;
+          openTableAction(name, nextTab);
         });
-        listEl.appendChild(btn);
+        rowEl.appendChild(mainBtn);
+        if (name !== "*") {
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className = "adb-table-item__more";
+          moreBtn.setAttribute("aria-label", `${name} \u66F4\u591A\u64CD\u4F5C`);
+          moreBtn.setAttribute("data-tooltip", "\u66F4\u591A\u64CD\u4F5C");
+          moreBtn.appendChild(createIcon("more-horizontal", { size: 14 }));
+          const menuItems = [
+            { key: "browse", label: "\u6D4F\u89C8\u6570\u636E", icon: "table" },
+            { key: "schema", label: "\u67E5\u770B\u7ED3\u6784\u4E0E\u7D22\u5F15", icon: "layers" },
+            { key: "query", label: "\u751F\u6210\u67E5\u8BE2\u8BED\u53E5", icon: "terminal" },
+            { key: "copy-name", label: "\u590D\u5236\u5BF9\u8C61\u540D\u79F0", icon: "code-2" },
+            ...conn.type !== "redis" ? [{ key: "copy-ddl", label: "\u590D\u5236 DDL / \u7D22\u5F15\u5B9A\u4E49", icon: "file-up" }] : [],
+            ...conn.type !== "redis" ? [{ key: "truncate", label: "\u6E05\u7A7A\u6570\u636E (TRUNCATE)", icon: "trash-2", danger: true, divided: true }] : [],
+            { key: "drop", label: conn.type === "redis" ? "\u5220\u9664 Key (DEL)" : "\u5220\u9664\u5BF9\u8C61 (DROP)", icon: "trash-2", danger: true, divided: conn.type === "redis" }
+          ];
+          const dd = createDropdown({
+            trigger: moreBtn,
+            items: menuItems,
+            onSelect: async (key) => {
+              if (key === "browse") {
+                openTableAction(name, "data");
+              } else if (key === "schema") {
+                openTableAction(name, "schema");
+              } else if (key === "query") {
+                state.queryText = buildSampleQuery(name);
+                openTableAction(name, "query");
+              } else if (key === "copy-name") {
+                await copyText(name, "\u5BF9\u8C61\u540D\u79F0");
+              } else if (key === "copy-ddl") {
+                try {
+                  const res = await apiRequest("POST", "/api/db/describe", {
+                    connection: conn.id,
+                    database: state.activeDatabase || void 0,
+                    table: name
+                  });
+                  if (res.ddl) await copyText(res.ddl, "DDL");
+                  else toast.info("\u8BE5\u5BF9\u8C61\u6682\u65E0\u53EF\u5BFC\u51FA\u7684 DDL");
+                } catch (err) {
+                  toast.error(err.message);
+                }
+              } else if (key === "truncate") {
+                openDangerConfirmModal({
+                  title: `\u6E05\u7A7A\u8868\u300C${name}\u300D\u6570\u636E`,
+                  warning: `\u5C06\u6C38\u4E45\u6E05\u7A7A\u300C${name}\u300D\u4E2D\u7684\u5168\u90E8\u6570\u636E\u884C\uFF0C\u8868\u7ED3\u6784\u4FDD\u7559\u3002`,
+                  targetName: name,
+                  actionLabel: "\u786E\u8BA4\u6E05\u7A7A",
+                  isReadOnly: conn.readOnly !== false,
+                  onEditConnection: () => openConnectionModal({
+                    editing: conn,
+                    onSaved: (saved, all) => {
+                      state.connections = all;
+                      state.activeConnId = saved.id;
+                      savePref("activeConnId", saved.id);
+                      void loadDatabases();
+                    }
+                  }),
+                  onConfirm: async () => {
+                    await apiRequest("POST", "/api/db/truncate-table", {
+                      connection: conn.id,
+                      database: state.activeDatabase || void 0,
+                      table: name,
+                      confirmName: name
+                    });
+                    toast.success(`\u5DF2\u6E05\u7A7A\u300C${name}\u300D`);
+                    await loadTables();
+                  }
+                });
+              } else if (key === "drop") {
+                openDangerConfirmModal({
+                  title: conn.type === "redis" ? `\u5220\u9664 Key\u300C${name}\u300D` : `\u5220\u9664\u5BF9\u8C61\u300C${name}\u300D`,
+                  warning: `\u5C06\u6C38\u4E45\u5220\u9664\u300C${name}\u300D\u53CA\u5176\u5168\u90E8\u6570\u636E\uFF0C\u65E0\u6CD5\u6062\u590D\u3002`,
+                  targetName: name,
+                  actionLabel: "\u786E\u8BA4\u5220\u9664",
+                  isReadOnly: conn.readOnly !== false,
+                  onEditConnection: () => openConnectionModal({
+                    editing: conn,
+                    onSaved: (saved, all) => {
+                      state.connections = all;
+                      state.activeConnId = saved.id;
+                      savePref("activeConnId", saved.id);
+                      void loadDatabases();
+                    }
+                  }),
+                  onConfirm: async () => {
+                    await apiRequest("POST", "/api/db/drop-table", {
+                      connection: conn.id,
+                      database: state.activeDatabase || void 0,
+                      table: name,
+                      confirmName: name
+                    });
+                    toast.success(`\u5DF2\u5220\u9664\u300C${name}\u300D`);
+                    if (state.activeTable === name) {
+                      state.activeTable = "";
+                      state.preview = null;
+                      state.schemaInfo = null;
+                    }
+                    await loadTables();
+                  }
+                });
+              }
+            }
+          });
+          rowEl.appendChild(dd.el);
+        }
+        listEl.appendChild(rowEl);
       };
       if (conn.type === "redis") {
         addObjectItem("*", "scan", "SCAN", "search");

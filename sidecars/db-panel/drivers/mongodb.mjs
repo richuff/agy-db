@@ -350,3 +350,32 @@ export async function executeQuery(conn, { database, query, allowWrite = false, 
     executionMs: Date.now() - started,
   };
 }
+
+const MONGO_SYSTEM_DBS = new Set(["admin", "local", "config"]);
+
+export async function dropTable(conn, { database, table }) {
+  const dbName = database || conn.database || "test";
+  if (!table) throw new Error("请指定集合名称");
+  const client = await getClient(conn);
+  await client.db(dbName).collection(table).drop();
+  return { ok: true, database: dbName, table };
+}
+
+export async function truncateTable(conn, { database, table }) {
+  const dbName = database || conn.database || "test";
+  if (!table) throw new Error("请指定集合名称");
+  const client = await getClient(conn);
+  const res = await client.db(dbName).collection(table).deleteMany({});
+  return { ok: true, database: dbName, table, deletedRows: Number(res.deletedCount ?? 0) };
+}
+
+export async function dropDatabase(conn, { database }) {
+  const dbName = String(database || "").trim();
+  if (!dbName) throw new Error("请指定要删除的数据库名称");
+  if (MONGO_SYSTEM_DBS.has(dbName.toLowerCase())) {
+    throw new Error(`禁止删除 MongoDB 系统库: ${dbName}`);
+  }
+  const client = await getClient(conn);
+  await client.db(dbName).dropDatabase();
+  return { ok: true, database: dbName };
+}

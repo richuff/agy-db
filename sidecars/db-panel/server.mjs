@@ -589,6 +589,55 @@ async function handleHttpRequest(req, res) {
       return json(res, { ok: true });
     }
 
+    /* ---- 受控删库 / 删表 / 清空表 ---- */
+    if (p === "/api/db/drop-database" && method === "POST") {
+      const b = await readBody(req);
+      const conn = resolveConnFromRequest(b);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止删库；如需执行请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const targetDb = String(b.database || "").trim();
+      if (!targetDb || b.confirmName !== targetDb) {
+        return json(res, { ok: false, error: "确认名称与目标数据库名称不一致，已取消删库" }, 400);
+      }
+      const { driver } = getDriver(conn.type);
+      const result = await driver.dropDatabase(conn, { database: targetDb });
+      audit({ action: "db-drop-database", connection: conn.name, type: conn.type, database: targetDb, ok: true });
+      return json(res, result);
+    }
+
+    if (p === "/api/db/drop-table" && method === "POST") {
+      const b = await readBody(req);
+      const conn = resolveConnFromRequest(b);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止删表/删对象；如需执行请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const targetTable = String(b.table || "").trim();
+      if (!targetTable || b.confirmName !== targetTable) {
+        return json(res, { ok: false, error: "确认名称与目标对象名称不一致，已取消删除" }, 400);
+      }
+      const { driver } = getDriver(conn.type);
+      const result = await driver.dropTable(conn, { database: b.database, table: targetTable });
+      audit({ action: "db-drop-table", connection: conn.name, type: conn.type, database: b.database || "", table: targetTable, ok: true });
+      return json(res, result);
+    }
+
+    if (p === "/api/db/truncate-table" && method === "POST") {
+      const b = await readBody(req);
+      const conn = resolveConnFromRequest(b);
+      if (conn.readOnly !== false) {
+        return json(res, { ok: false, error: "当前连接处于只读保护模式，禁止清空数据；如需执行请在连接配置中关闭「只读保护」" }, 403);
+      }
+      const targetTable = String(b.table || "").trim();
+      if (!targetTable || b.confirmName !== targetTable) {
+        return json(res, { ok: false, error: "确认名称与目标表名不一致，已取消清空" }, 400);
+      }
+      const { driver } = getDriver(conn.type);
+      const result = await driver.truncateTable(conn, { database: b.database, table: targetTable });
+      audit({ action: "db-truncate-table", connection: conn.name, type: conn.type, database: b.database || "", table: targetTable, ok: true });
+      return json(res, result);
+    }
+
     return json(res, { ok: false, error: "not found" }, 404);
   } catch (e) {
     return json(res, { ok: false, error: String(e?.message || e) }, e?.statusCode || 500);

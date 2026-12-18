@@ -311,3 +311,35 @@ export async function executeQuery(conn, { database, query, allowWrite = false, 
     client.release();
   }
 }
+
+const PG_SYSTEM_DBS = new Set(["postgres", "template0", "template1"]);
+
+export async function dropTable(conn, { database, table }) {
+  if (!table) throw new Error("请指定表名");
+  const pool = getPool(conn, database || conn.database);
+  const { schema, table: tbl } = splitPgTableName(table);
+  const qt = `${quoteIdent(schema, "postgres")}.${quoteIdent(tbl, "postgres")}`;
+  await pool.query(`DROP TABLE IF EXISTS ${qt}`);
+  return { ok: true, table };
+}
+
+export async function truncateTable(conn, { database, table }) {
+  if (!table) throw new Error("请指定表名");
+  const pool = getPool(conn, database || conn.database);
+  const { schema, table: tbl } = splitPgTableName(table);
+  const qt = `${quoteIdent(schema, "postgres")}.${quoteIdent(tbl, "postgres")}`;
+  await pool.query(`TRUNCATE TABLE ${qt}`);
+  return { ok: true, table };
+}
+
+export async function dropDatabase(conn, { database }) {
+  const dbName = String(database || "").trim();
+  if (!dbName) throw new Error("请指定要删除的数据库名称");
+  if (PG_SYSTEM_DBS.has(dbName.toLowerCase())) {
+    throw new Error(`禁止删除 PostgreSQL 系统库: ${dbName}`);
+  }
+  await closeConnections(conn.id || conn.name);
+  const maintPool = getPool(conn, "postgres");
+  await maintPool.query(`DROP DATABASE ${quoteIdent(dbName, "postgres")}`);
+  return { ok: true, database: dbName };
+}

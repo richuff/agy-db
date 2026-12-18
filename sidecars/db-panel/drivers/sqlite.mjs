@@ -267,3 +267,33 @@ export async function executeQuery(conn, { query, allowWrite = false, limit = 50
     db.close();
   }
 }
+
+export async function dropTable(conn, { table }) {
+  if (!table) throw new Error("请指定表名");
+  const db = openSqlite(conn, { writable: true });
+  try {
+    const meta = getSqliteMeta(db, table);
+    const kindSql = meta.kind === "view" ? "VIEW" : "TABLE";
+    db.exec(`DROP ${kindSql} IF EXISTS ${quoteIdent(table, "sqlite")}`);
+    return { ok: true, table, kind: meta.kind };
+  } finally {
+    db.close();
+  }
+}
+
+export async function truncateTable(conn, { table }) {
+  if (!table) throw new Error("请指定表名");
+  const db = openSqlite(conn, { writable: true });
+  try {
+    const meta = getSqliteMeta(db, table);
+    if (meta.kind === "view") throw new Error("视图不支持清空数据");
+    const info = db.prepare(`DELETE FROM ${quoteIdent(table, "sqlite")}`).run();
+    return { ok: true, table, deletedRows: Number(info.changes ?? 0) };
+  } finally {
+    db.close();
+  }
+}
+
+export async function dropDatabase() {
+  throw new Error("SQLite 为本地单文件数据库，不支持 DROP DATABASE；如需移除请删除连接或本地文件");
+}

@@ -338,3 +338,39 @@ export async function executeQuery(conn, { database, query, allowWrite = false, 
     client.release();
   }
 }
+
+const MYSQL_SYSTEM_DBS = new Set(["mysql", "information_schema", "performance_schema", "sys"]);
+
+export async function dropTable(conn, { database, table }) {
+  const dbName = database || conn.database;
+  if (!dbName || !table) throw new Error("请指定数据库与表名");
+  const pool = getPool(conn, dbName);
+  const meta = await getMysqlMeta(pool, dbName, table);
+  const qt = `${quoteIdent(dbName, "mysql")}.${quoteIdent(table, "mysql")}`;
+  const kindSql = meta.kind === "view" ? "VIEW" : "TABLE";
+  await pool.query(`DROP ${kindSql} IF EXISTS ${qt}`);
+  return { ok: true, database: dbName, table, kind: meta.kind };
+}
+
+export async function truncateTable(conn, { database, table }) {
+  const dbName = database || conn.database;
+  if (!dbName || !table) throw new Error("请指定数据库与表名");
+  const pool = getPool(conn, dbName);
+  const meta = await getMysqlMeta(pool, dbName, table);
+  if (meta.kind === "view") throw new Error("视图不支持清空数据");
+  const qt = `${quoteIdent(dbName, "mysql")}.${quoteIdent(table, "mysql")}`;
+  await pool.query(`TRUNCATE TABLE ${qt}`);
+  return { ok: true, database: dbName, table };
+}
+
+export async function dropDatabase(conn, { database }) {
+  const dbName = String(database || "").trim();
+  if (!dbName) throw new Error("请指定要删除的数据库名称");
+  if (MYSQL_SYSTEM_DBS.has(dbName.toLowerCase())) {
+    throw new Error(`禁止删除 MySQL 系统库: ${dbName}`);
+  }
+  const pool = getPool(conn, "");
+  await pool.query(`DROP DATABASE ${quoteIdent(dbName, "mysql")}`);
+  await closeConnections(conn.id || conn.name);
+  return { ok: true, database: dbName };
+}
