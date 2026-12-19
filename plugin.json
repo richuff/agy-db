@@ -4,6 +4,7 @@
   "displayName": "Database Viewer",
   "version": "1.0.0",
   "description": "Local-first multi-database viewer and MCP toolset for Antigravity supporting SQLite, MySQL, PostgreSQL, MongoDB, and Redis with a Richuff UI light-glass workspace.",
+  "license": "MIT",
   "author": {
     "name": "richuff",
     "url": "https://github.com/richuff"
